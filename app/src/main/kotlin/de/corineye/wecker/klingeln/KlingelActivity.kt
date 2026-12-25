@@ -61,11 +61,12 @@ class KlingelActivity : ComponentActivity() {
     }
 
     /** Beim Klingeln machen die Lautstärketasten den Wecker nicht leiser. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val lautstaerke = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
-        if (lautstaerke && Speicher.jetzt.klingelt.isNotEmpty()) return true
-        return super.dispatchKeyEvent(event)
-    }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?) = lautstaerkeSperren(keyCode) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?) = lautstaerkeSperren(keyCode) || super.onKeyUp(keyCode, event)
+
+    private fun lautstaerkeSperren(taste: Int) =
+        (taste == KeyEvent.KEYCODE_VOLUME_DOWN || taste == KeyEvent.KEYCODE_VOLUME_UP) && Speicher.jetzt.klingelt.isNotEmpty()
 
     private fun entsperren(danach: () -> Unit) {
         val sperre = getSystemService(KeyguardManager::class.java)

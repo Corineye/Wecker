@@ -69,7 +69,7 @@ object Meldungen {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(oeffnen)
             .setFullScreenIntent(oeffnen, true)
-        if (w != null && k != null) {
+        if (w != null) {
             if (Ablauf.darfSchlummern(d, k)) {
                 b.addAction(0, "Schlummern", aktion(context, WeckerEmpfaenger.SCHLUMMERN, w.id))
             }
