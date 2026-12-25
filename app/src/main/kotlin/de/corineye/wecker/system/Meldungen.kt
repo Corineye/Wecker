@@ -1,0 +1,146 @@
+package de.corineye.wecker.system
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.text.format.DateFormat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import de.corineye.wecker.MainActivity
+import de.corineye.wecker.R
+import de.corineye.wecker.daten.Daten
+import de.corineye.wecker.daten.Wecker
+import de.corineye.wecker.klingeln.Ablauf
+import de.corineye.wecker.klingeln.KlingelActivity
+import java.util.Date
+
+object Meldungen {
+    const val KLINGELN_ID = 1
+    const val KANAL_KLINGELN = "klingeln"
+    private const val KANAL_INFO = "info"
+    private const val SCHLUMMERN_ID = 2
+    private const val VERPASST_AB = 10_000
+
+    fun kanaeleAnlegen(context: Context) {
+        val m = context.getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(
+            NotificationChannel(KANAL_KLINGELN, "Klingelnder Wecker", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Zeigt den Wecker beim Klingeln an. Bitte eingeschaltet lassen."
+                // Ton und Vibration übernimmt der Klingeldienst selbst.
+                setSound(null, null)
+                enableVibration(false)
+                setBypassDnd(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+        m.createNotificationChannel(
+            NotificationChannel(KANAL_INFO, "Schlummern und Verpasst", NotificationManager.IMPORTANCE_LOW),
+        )
+    }
+
+    fun uhrzeit(context: Context, zeit: Long): String = DateFormat.getTimeFormat(context).format(Date(zeit))
+
+    fun klingelt(context: Context, d: Daten): Notification {
+        val k = d.klingelt.firstOrNull()
+        val w = k?.let { d.wecker(it.weckerId) }
+        val oeffnen = PendingIntent.getActivity(
+            context,
+            1,
+            Intent(context, KlingelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val code = d.schluessel(w?.schluesselId)
+        val b = NotificationCompat.Builder(context, KANAL_KLINGELN)
+            .setSmallIcon(R.drawable.ic_wecker)
+            .setContentTitle(w?.name?.ifBlank { null } ?: "Wecker")
+            .setContentText(if (code != null) "Ausschalten mit: ${code.name}" else "Der Wecker klingelt")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setLocalOnly(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(oeffnen)
+            .setFullScreenIntent(oeffnen, true)
+        if (w != null && k != null) {
+            if (Ablauf.darfSchlummern(d, k)) {
+                b.addAction(0, "Schlummern", aktion(context, WeckerEmpfaenger.SCHLUMMERN, w.id))
+            }
+            if (w.schluesselId == null) {
+                b.addAction(0, "Ausschalten", aktion(context, WeckerEmpfaenger.AUSSCHALTEN, w.id))
+            } else {
+                b.addAction(0, "Code scannen", oeffnen)
+            }
+        }
+        return b.build()
+    }
+
+    fun schlummerAnzeigen(context: Context, d: Daten) {
+        val m = NotificationManagerCompat.from(context)
+        val naechster = d.schlummert.minByOrNull { it.bis }
+        val w = naechster?.let { d.wecker(it.weckerId) }
+        if (naechster == null || w == null) {
+            m.cancel(SCHLUMMERN_ID)
+            return
+        }
+        zeigen(
+            context,
+            SCHLUMMERN_ID,
+            NotificationCompat.Builder(context, KANAL_INFO)
+                .setSmallIcon(R.drawable.ic_wecker)
+                .setContentTitle("Schlummert bis ${uhrzeit(context, naechster.bis)}")
+                .setContentText(w.name.ifBlank { "Tippen, um den Wecker auszuschalten" })
+                .setOngoing(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        context,
+                        2,
+                        KlingelActivity.schlummernBeenden(context, w.id),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ),
+                )
+                .build(),
+        )
+    }
+
+    fun verpasst(context: Context, w: Wecker, zeit: Long) = zeigen(
+        context,
+        VERPASST_AB + w.id,
+        NotificationCompat.Builder(context, KANAL_INFO)
+            .setSmallIcon(R.drawable.ic_wecker)
+            .setContentTitle("Wecker um ${uhrzeit(context, zeit)} verpasst")
+            .setContentText(w.name.ifBlank { "Das Handy war aus oder niemand hat reagiert" })
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .build(),
+    )
+
+    private fun aktion(context: Context, was: String, id: Int) = PendingIntent.getBroadcast(
+        context,
+        id,
+        Intent(context, WeckerEmpfaenger::class.java).setAction(was).putExtra(WeckerEmpfaenger.ID, id),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun zeigen(context: Context, id: Int, n: Notification) {
+        val erlaubt = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (erlaubt) NotificationManagerCompat.from(context).notify(id, n)
+    }
+}
