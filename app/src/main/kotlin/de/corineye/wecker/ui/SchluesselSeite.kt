@@ -51,6 +51,7 @@ import de.corineye.wecker.daten.Daten
 import de.corineye.wecker.daten.Schluessel
 import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Speicher
+import de.corineye.wecker.klingeln.NfcBild
 import de.corineye.wecker.schluessel.Gelesen
 import de.corineye.wecker.schluessel.NfcErgebnis
 import de.corineye.wecker.schluessel.NfcLesen
