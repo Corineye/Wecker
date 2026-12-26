@@ -26,7 +26,7 @@ adb shell locksettings set-pin 1234
 SOLL=$(( $(adb shell date +%s) + 270 ))
 H=$(adb shell date -d @$SOLL +%-H); M=$(adb shell date -d @$SOLL +%-M)
 adb shell input keyevent KEYCODE_WAKEUP
-adb shell am start -W -a android.intent.action.SET_ALARM -n $PAKET/.system.WeckerStellenActivity \
+adb shell am start -a android.intent.action.SET_ALARM -n $PAKET/.system.WeckerStellenActivity \
   --ei android.intent.extra.alarm.HOUR "$H" --ei android.intent.extra.alarm.MINUTES "$M" \
   --es android.intent.extra.alarm.MESSAGE Neustarttest --ez android.intent.extra.alarm.SKIP_UI true
 sleep 3

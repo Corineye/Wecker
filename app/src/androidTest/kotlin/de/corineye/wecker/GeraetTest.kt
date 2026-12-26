@@ -17,6 +17,7 @@ import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Speicher
 import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.klingeln.Ablauf
+import de.corineye.wecker.klingeln.KlingelActivity
 import de.corineye.wecker.klingeln.KlingelDienst
 import de.corineye.wecker.schluessel.Gelesen
 import de.corineye.wecker.schluessel.Pruefwert
@@ -110,6 +111,8 @@ class GeraetTest {
         context.startActivity(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+        // Nach der Home-Taste hält Android App-Starts aus dem Hintergrund bis zu 5 Sekunden zurück.
+        warten("Klingelbildschirm ist wieder da", 15) { KlingelActivity.sichtbar.value }
         sehen("Frühschicht")
         val griff = geraet.wait(Until.findObject(By.desc("Ausschalten")), 5000)
         assertNotNull(griff)
