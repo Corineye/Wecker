@@ -152,7 +152,7 @@ class GeraetTest {
         Ablauf.faellig(context, 3, ausSchlummer = false)
         geraet.wait(Until.findObject(By.text("Zahnpasta im Bad")), 10_000).click()
         sehen("scannen")
-        Thread.sleep(2500)
+        Thread.sleep(6000)
         foto("test-scannen")
         assertTrue(wecktonLaeuft())
         geraet.findObject(By.text("Code nicht zur Hand?")).click()

@@ -47,7 +47,8 @@ object Meldungen {
 
     fun uhrzeit(context: Context, zeit: Long): String = DateFormat.getTimeFormat(context).format(Date(zeit))
 
-    fun klingelt(context: Context, d: Daten): Notification {
+    /** [leise]: ohne Aufklappen, solange der Klingelbildschirm selbst zu sehen ist. */
+    fun klingelt(context: Context, d: Daten, leise: Boolean): Notification {
         val k = d.klingelt.firstOrNull()
         val w = k?.let { d.wecker(it.weckerId) }
         val oeffnen = PendingIntent.getActivity(
@@ -57,18 +58,18 @@ object Meldungen {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val code = d.schluessel(w?.schluesselId)
-        val b = NotificationCompat.Builder(context, KANAL_KLINGELN)
+        val b = NotificationCompat.Builder(context, if (leise) KANAL_INFO else KANAL_KLINGELN)
             .setSmallIcon(R.drawable.ic_wecker)
             .setContentTitle(w?.name?.ifBlank { null } ?: "Wecker")
             .setContentText(if (code != null) "Ausschalten mit: ${code.name}" else "Der Wecker klingelt")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setPriority(if (leise) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setLocalOnly(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(oeffnen)
-            .setFullScreenIntent(oeffnen, true)
+        if (!leise) b.setFullScreenIntent(oeffnen, true)
         if (w != null) {
             if (Ablauf.darfSchlummern(d, k)) {
                 b.addAction(0, "Schlummern", aktion(context, WeckerEmpfaenger.SCHLUMMERN, w.id))

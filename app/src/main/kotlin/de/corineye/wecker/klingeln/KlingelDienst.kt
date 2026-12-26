@@ -42,18 +42,25 @@ class KlingelDienst : LifecycleService() {
         wach = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wecker:klingeln")
             .apply { acquire(HOECHSTDAUER_MS * 2) }
-        vordergrund(Meldungen.klingelt(this, Speicher.jetzt))
+        vordergrund(meldung())
         lifecycleScope.launch {
             Speicher.daten.map { it.klingelt.firstOrNull() }.distinctUntilChanged().collect(::wechseln)
+        }
+        lifecycleScope.launch {
+            KlingelActivity.sichtbar.collect {
+                if (Speicher.jetzt.klingelt.isNotEmpty()) vordergrund(meldung())
+            }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        vordergrund(Meldungen.klingelt(this, Speicher.jetzt))
+        vordergrund(meldung())
         if (Speicher.jetzt.klingelt.isEmpty()) beenden()
         return START_STICKY
     }
+
+    private fun meldung() = Meldungen.klingelt(this, Speicher.jetzt, leise = KlingelActivity.sichtbar.value)
 
     private fun vordergrund(n: Notification) {
         val typ = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -79,7 +86,7 @@ class KlingelDienst : LifecycleService() {
             if (k != null) Speicher.aendern { it.copy(klingelt = it.klingelt - k) } else beenden()
             return
         }
-        vordergrund(Meldungen.klingelt(this, Speicher.jetzt))
+        vordergrund(meldung())
         lautstaerkeSetzen(w)
         verlauf = lifecycleScope.launch { klingeln(k, w) }
     }

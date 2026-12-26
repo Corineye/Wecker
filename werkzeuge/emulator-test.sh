@@ -9,6 +9,7 @@ adb install -r -g $APK/androidTest/debug/app-debug-androidTest.apk
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 
+adb shell settings put system time_12_24 24
 adb logcat -c
 adb shell am instrument -w -r de.corineye.wecker.debug.test/androidx.test.runner.AndroidJUnitRunner | tee ergebnis/tests.txt
 grep -q '^OK (' ergebnis/tests.txt || fehler=1
@@ -20,8 +21,9 @@ adb uninstall de.corineye.wecker.debug
 echo "== Verkleinerte Fassung: Wecker über Android-Schnittstelle stellen, PIN setzen, neu starten =="
 PAKET=de.corineye.wecker
 adb install -r -g ergebnis/wecker-test.apk
+adb root >/dev/null; sleep 3; adb wait-for-device # Auf älteren Fassungen darf nur root fremde Wecker stellen.
 adb shell locksettings set-pin 1234
-SOLL=$(( $(adb shell date +%s) + 240 ))
+SOLL=$(( $(adb shell date +%s) + 270 ))
 H=$(adb shell date -d @$SOLL +%-H); M=$(adb shell date -d @$SOLL +%-M)
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell am start -W -a android.intent.action.SET_ALARM -n $PAKET/.system.WeckerStellenActivity \
@@ -30,6 +32,8 @@ adb shell am start -W -a android.intent.action.SET_ALARM -n $PAKET/.system.Wecke
 sleep 3
 adb shell dumpsys alarm > ergebnis/alarm-vorher.txt
 grep -q "$PAKET.KLINGELN" ergebnis/alarm-vorher.txt && echo "OK: angemeldet" || { echo "FEHLER: nicht angemeldet"; fehler=1; }
+# Android schreibt erst nach etwa 10 Sekunden auf die Platte, dass die App benutzt wurde.
+sleep 20
 adb reboot
 adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 2; done
@@ -49,5 +53,6 @@ adb shell screencap -p /data/local/tmp/neustart.png && adb pull /data/local/tmp/
 adb shell dumpsys audio | grep -iE 'USAGE_ALARM' | head -5
 adb logcat -d > ergebnis/logcat-neustart.txt
 grep -A15 'FATAL EXCEPTION' ergebnis/logcat-*.txt | head -60
+grep -iE 'wecker' ergebnis/logcat-neustart.txt | grep -vE 'dex2oat|artd' | head -40
 echo "Fehler: $fehler"
 exit $fehler

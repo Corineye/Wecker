@@ -105,7 +105,7 @@ fun StartSeite(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            if (daten.wecker.isNotEmpty()) FloatingActionButton(
                 onClick = neu,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,

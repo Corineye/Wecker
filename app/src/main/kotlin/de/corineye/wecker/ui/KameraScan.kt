@@ -138,14 +138,9 @@ private fun Kamerabild(modifier: Modifier, gelesen: (Gelesen) -> Unit) {
             try {
                 val p = zukunft.get()
                 anbieter = p
-                val wahl = if (p.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
-                    CameraSelector.DEFAULT_BACK_CAMERA
-                } else {
-                    CameraSelector.DEFAULT_FRONT_CAMERA
-                }
                 val bild = Preview.Builder().build().apply { surfaceProvider = vorschau.surfaceProvider }
                 p.unbindAll()
-                kamera = p.bindToLifecycle(besitzer, wahl, bild, analyse)
+                kamera = p.bindToLifecycle(besitzer, CameraSelector.DEFAULT_BACK_CAMERA, bild, analyse)
             } catch (e: Exception) {
                 Log.e("Wecker", "Kamera lässt sich nicht öffnen", e)
                 fehler = true

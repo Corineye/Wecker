@@ -68,6 +68,10 @@ jobs:
           "${BT}zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk ergebnis/aus.apk
           "${BT}apksigner" sign --ks test.jks --ks-pass pass:testtest --out ergebnis/wecker-test.apk ergebnis/aus.apk
           rm ergebnis/aus.apk
+      - name: QR-Code an die Wand der Emulator-Kamera hängen
+        run: |
+          sudo apt-get install -y -qq qrencode
+          qrencode -s 20 -m 4 -o "$RUNNER_TEMP/wand.png" "WECKER-TEST"
       - name: KVM freigeben
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -79,7 +83,7 @@ jobs:
           target: ${{ matrix.ziel }}
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene -virtualscene-poster wall=${{ runner.temp }}/wand.png
           disable-animations: true
           script: ./werkzeuge/emulator-test.sh
       - uses: actions/upload-artifact@v4

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.corineye.wecker.daten.Speicher
 import de.corineye.wecker.ui.WeckerThema
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Liegt beim Klingeln über dem Sperrbildschirm. */
 class KlingelActivity : ComponentActivity() {
@@ -46,6 +47,16 @@ class KlingelActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        sichtbar.value = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        sichtbar.value = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -80,6 +91,9 @@ class KlingelActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Ist der Klingelbildschirm zu sehen, soll keine Mitteilung darüber aufklappen. */
+        val sichtbar = MutableStateFlow(false)
+
         private const val SCHLUMMER_ID = "schlummer_id"
         private const val FERTIG = "fertig"
 

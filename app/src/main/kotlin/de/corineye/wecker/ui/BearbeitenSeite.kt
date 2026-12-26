@@ -155,7 +155,7 @@ fun BearbeitenSeite(
                         TextButton(
                             onClick = { speichern(w, true) },
                             Modifier.heightIn(min = 52.dp),
-                        ) { Text("Probe klingeln") }
+                        ) { Text("Testen") }
                         Button(
                             onClick = { speichern(w.copy(aktiv = true), false) },
                             Modifier.weight(1f).heightIn(min = 52.dp),
@@ -359,16 +359,27 @@ private fun UhrDialog(stunde: Int, minute: Int, abbrechen: () -> Unit, fertig: (
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(
-                Modifier.widthIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(24.dp),
+                Modifier.widthIn(max = if (platz) 360.dp else 560.dp).verticalScroll(rememberScrollState()).padding(if (platz) 24.dp else 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Uhrzeit", Modifier.fillMaxWidth().padding(bottom = 20.dp), style = MaterialTheme.typography.labelLarge)
-                if (tippen || !platz) TimeInput(uhr) else TimePicker(uhr)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (platz) TextButton(onClick = { tippen = !tippen }) { Text(if (tippen) "Zifferblatt" else "Tippen") }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = abbrechen) { Text("Abbrechen") }
-                    TextButton(onClick = { fertig(uhr.hour, uhr.minute) }) { Text("OK") }
+                if (platz) {
+                    Text("Uhrzeit", Modifier.fillMaxWidth().padding(bottom = 20.dp), style = MaterialTheme.typography.labelLarge)
+                    if (tippen) TimeInput(uhr) else TimePicker(uhr)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { tippen = !tippen }) { Text(if (tippen) "Zifferblatt" else "Tippen") }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = abbrechen) { Text("Abbrechen") }
+                        TextButton(onClick = { fertig(uhr.hour, uhr.minute) }) { Text("OK") }
+                    }
+                } else {
+                    // Neben der Uhrzeit bleiben die Knöpfe auch über der Tastatur erreichbar.
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        TimeInput(uhr)
+                        Column {
+                            TextButton(onClick = { fertig(uhr.hour, uhr.minute) }) { Text("OK") }
+                            TextButton(onClick = abbrechen) { Text("Abbrechen") }
+                        }
+                    }
                 }
             }
         }

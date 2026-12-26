@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,7 +72,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import de.corineye.wecker.daten.Daten
@@ -174,45 +174,66 @@ private fun Klingelt(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, au
         val quer = maxWidth > maxHeight && maxHeight < 600.dp
         val farbe = MaterialTheme.colorScheme.onPrimaryContainer
         if (quer) {
-            val groesse = minOf(maxHeight * 0.55f, maxWidth * 0.2f)
             Row(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    GrosseZeit(zeit, groesse, farbe, untereinander = false)
+                    GrosseZeit(zeit, farbe, untereinander = false, Modifier.weight(1f, fill = false))
                     Beschriftung(w, jetzt, farbe)
                 }
                 Spacer(Modifier.width(32.dp))
                 Knoepfe(w, code, schlummern, ausschalten, Modifier.weight(1f))
             }
         } else {
-            val groesse = minOf(maxWidth * 0.56f, maxHeight * 0.27f)
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.fillMaxHeight().widthIn(max = 480.dp).fillMaxWidth().align(Alignment.TopCenter)
+                    .padding(horizontal = 28.dp, vertical = 24.dp),
             ) {
-                Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 560.dp), verticalArrangement = Arrangement.Center) {
-                    GrosseZeit(zeit, groesse, farbe, untereinander = true)
-                    Spacer(Modifier.height(12.dp))
-                    Beschriftung(w, jetzt, farbe)
-                }
-                Knoepfe(w, code, schlummern, ausschalten, Modifier.widthIn(max = 480.dp).fillMaxWidth())
+                GrosseZeit(zeit, farbe, untereinander = true, Modifier.weight(1f))
+                Beschriftung(w, jetzt, farbe)
+                Spacer(Modifier.height(28.dp))
+                Knoepfe(w, code, schlummern, ausschalten, Modifier.fillMaxWidth())
             }
         }
     }
 }
 
-/** Füllt den Platz unabhängig von der Schriftgröße des Handys. */
+/** Füllt den freien Platz, unabhängig von der Schriftgröße des Handys. */
 @Composable
-private fun GrosseZeit(zeit: Uhrzeit, hoehe: Dp, farbe: Color, untereinander: Boolean) {
-    val sp = with(LocalDensity.current) { hoehe.toSp() }
-    val stil = Ziffern.copy(fontSize = sp, lineHeight = sp * 0.84f, color = farbe)
-    Column(Modifier.clearAndSetSemantics { contentDescription = zeit.gesprochen }) {
-        if (untereinander) {
-            Text(zeit.stunde, style = stil, maxLines = 1, softWrap = false)
-            Text(zeit.minute, style = stil, maxLines = 1, softWrap = false)
-        } else {
-            Text(zeit.text, style = stil, maxLines = 1, softWrap = false)
+private fun GrosseZeit(zeit: Uhrzeit, farbe: Color, untereinander: Boolean, modifier: Modifier) {
+    BoxWithConstraints(
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = zeit.gesprochen },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // Eine Ziffer ist gut 0,6-mal so breit wie die Schriftgröße, eine Zeile 0,86-mal so hoch.
+        val zeilen = if (untereinander) 2 else 1
+        val zeichen = if (untereinander) 1.5f else if (zeit.zusatz == null) 2.6f else 3.1f
+        val hoehe = minOf(maxHeight / (zeilen * 0.86f + 0.1f), maxWidth / zeichen)
+        val sp = with(LocalDensity.current) { hoehe.toSp() }
+        val stil = Ziffern.copy(fontSize = sp, lineHeight = sp * 0.86f, color = farbe)
+        val zusatz = @Composable { grund: Modifier ->
+            if (zeit.zusatz != null) {
+                Text(
+                    zeit.zusatz,
+                    grund.padding(start = 8.dp),
+                    style = Ziffern.copy(fontSize = sp * 0.18f),
+                    color = farbe,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
-        if (zeit.zusatz != null) Text(zeit.zusatz, style = MaterialTheme.typography.headlineSmall, color = farbe)
+        Column {
+            if (untereinander) Text(zeit.stunde, style = stil, maxLines = 1, softWrap = false)
+            Row {
+                Text(
+                    if (untereinander) zeit.minute else zeit.text,
+                    Modifier.alignByBaseline(),
+                    style = stil,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                zusatz(Modifier.alignByBaseline())
+            }
+        }
     }
 }
 

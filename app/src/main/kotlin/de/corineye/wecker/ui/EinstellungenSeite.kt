@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -54,7 +55,7 @@ fun EinstellungenSeite(daten: Daten, zurueck: () -> Unit, oeffnen: (String) -> U
         Column(Modifier.fillMaxSize().padding(rand).verticalScroll(rememberScrollState())) {
             SchmaleSpalte {
                 Abschnitt("Aussehen")
-                val auswahl = listOf(Design.SYSTEM to "Wie Handy", Design.HELL to "Hell", Design.DUNKEL to "Dunkel")
+                val auswahl = listOf(Design.SYSTEM to "Auto", Design.HELL to "Hell", Design.DUNKEL to "Dunkel")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
                     auswahl.forEachIndexed { i, (design, name) ->
                         SegmentedButton(
@@ -62,7 +63,7 @@ fun EinstellungenSeite(daten: Daten, zurueck: () -> Unit, oeffnen: (String) -> U
                             onClick = { aendern { it.copy(design = design) } },
                             shape = SegmentedButtonDefaults.itemShape(i, auswahl.size),
                             icon = {},
-                        ) { Text(name, maxLines = 1) }
+                        ) { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

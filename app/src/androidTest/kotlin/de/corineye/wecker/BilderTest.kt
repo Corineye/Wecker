@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import de.corineye.wecker.daten.Daten
@@ -39,9 +40,16 @@ class BilderTest {
     }
 
     private fun tippen(was: androidx.test.uiautomator.BySelector) {
-        val o = geraet.wait(Until.findObject(was), 8000)
-        assertNotNull("Nicht gefunden: $was", o)
-        o.click()
+        repeat(3) {
+            val o = geraet.wait(Until.findObject(was), 8000)
+            assertNotNull("Nicht gefunden: $was", o)
+            try {
+                return o.click()
+            } catch (_: StaleObjectException) {
+                // Die Seite hat sich zwischen Finden und Tippen neu aufgebaut.
+            }
+        }
+        error("Lässt sich nicht antippen: $was")
     }
 
     @After
@@ -103,9 +111,9 @@ class BilderTest {
             Thread.sleep(500)
             foto("${f.name}-1-start")
 
-            tippen(By.textContains("5:15"))
+            tippen(By.textContains("05:15"))
             foto("${f.name}-2-bearbeiten")
-            tippen(By.descContains("5:15"))
+            tippen(By.descContains("05:15"))
             foto("${f.name}-3-uhr")
             geraet.pressBack()
             Thread.sleep(400)
@@ -146,7 +154,7 @@ class BilderTest {
         foto("codes")
         geraet.pressBack()
         geraet.pressBack()
-        tippen(By.textContains("5:15"))
+        tippen(By.textContains("05:15"))
         tippen(By.text("Zahnpasta im Bad"))
         foto("womit-ausschalten")
         tippen(By.text("Strichcode oder QR-Code scannen"))
