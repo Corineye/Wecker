@@ -8,6 +8,8 @@ import android.media.AudioManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import de.corineye.wecker.daten.Daten
@@ -79,6 +81,19 @@ class GeraetTest {
     private fun foto(name: String) {
         geraet.executeShellCommand("mkdir -p /data/local/tmp/bilder")
         geraet.executeShellCommand("screencap -p /data/local/tmp/bilder/$name.png")
+    }
+
+    private fun tippen(was: BySelector) {
+        repeat(3) {
+            val o = geraet.wait(Until.findObject(was), 10_000)
+            assertNotNull("Nicht gefunden: $was", o)
+            try {
+                return o.click()
+            } catch (_: StaleObjectException) {
+                // Die Seite hat sich zwischen Finden und Tippen neu aufgebaut.
+            }
+        }
+        error("Lässt sich nicht antippen: $was")
     }
 
     private fun sehen(text: String, sekunden: Long = 10) =
@@ -153,18 +168,20 @@ class GeraetTest {
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         Thread.sleep(1500)
         Ablauf.faellig(context, 3, ausSchlummer = false)
-        geraet.wait(Until.findObject(By.text("Zahnpasta im Bad")), 10_000).click()
+        // Derselbe Name steht auch in der Liste dahinter, deshalb erst auf den Klingelbildschirm warten.
+        warten("Klingelbildschirm ist da") { KlingelActivity.sichtbar.value }
+        tippen(By.text("Zahnpasta im Bad"))
         sehen("scannen")
         Thread.sleep(6000)
         foto("test-scannen")
         assertTrue(wecktonLaeuft())
-        geraet.findObject(By.text("Code nicht zur Hand?")).click()
+        tippen(By.text("Code nicht zur Hand?"))
         repeat(6) {
             val aufgabe = geraet.wait(Until.findObject(By.textContains(" + ")), 5000).text
             if (it == 0) foto("test-notausgang")
             val summe = aufgabe.split(" + ").sumOf(String::toInt)
             geraet.findObject(By.clazz("android.widget.EditText")).text = "$summe"
-            geraet.wait(Until.findObject(By.text("Prüfen").enabled(true)), 3000).click()
+            tippen(By.text("Prüfen").enabled(true))
             Thread.sleep(400)
         }
         warten("Dienst endet") { !KlingelDienst.laeuft }
