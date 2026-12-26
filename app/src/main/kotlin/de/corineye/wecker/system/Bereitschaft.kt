@@ -1,6 +1,7 @@
 package de.corineye.wecker.system
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -95,18 +96,24 @@ object Bereitschaft {
             val adapter = android.nfc.NfcAdapter.getDefaultAdapter(c)
             add(Pruefung("NFC", "Nötig, um deinen NFC-Tag zu lesen.", adapter?.isEnabled == true, true, Behebung.NFC))
         }
+        // Der Energiesparmodus selbst hält Wecker nicht auf. Samsung legt aber Apps schlafen, die man
+        // einige Tage nicht öffnet, und dann bleibt auch ihr Wecker still.
         add(
             Pruefung(
-                "Akku nicht eingeschränkt",
-                "Verhindert, dass dein Handy die App schlafen legt, wenn du sie länger nicht öffnest.",
-                c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName),
-                false,
+                "Vom Akkusparen ausgenommen",
+                "Sonst kann dein Handy die App schlafen legen, wenn du sie ein paar Tage nicht öffnest.",
+                akkuFrei(c),
+                true,
                 Behebung.AKKU,
             ),
         )
     }
 
+    private fun akkuFrei(c: Context) =
+        c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
+
     /** Öffnet die passende Seite in den Android-Einstellungen. */
+    @SuppressLint("BatteryLife") // Ein Wecker darf nicht schlafen gelegt werden, das ist sein Zweck.
     fun einstellungenOeffnen(c: Context, b: Behebung) {
         val paket = "package:${c.packageName}".toUri()
         val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, paket)
@@ -121,8 +128,9 @@ object Bereitschaft {
             Behebung.GENAU -> abVersion(Build.VERSION_CODES.S, "android.settings.REQUEST_SCHEDULE_EXACT_ALARM", paket)
             Behebung.STILLE -> Intent("android.settings.ZEN_MODE_SETTINGS")
             Behebung.NFC -> Intent(Settings.ACTION_NFC_SETTINGS)
-            // Auf der App-Seite unter „Akku“ → „Nicht eingeschränkt“.
-            Behebung.AKKU, Behebung.KAMERA -> app
+            // Android fragt direkt nach, ein Tippen auf „Zulassen“ genügt.
+            Behebung.AKKU -> if (akkuFrei(c)) app else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, paket)
+            Behebung.KAMERA -> app
         } ?: app
         try {
             c.startActivity(ziel)
