@@ -4,7 +4,15 @@ set -uo pipefail
 mkdir -p ergebnis
 fehler=0
 APK=app/build/outputs/apk
-adb install -r -g $APK/debug/app-debug.apk
+
+# Der Emulator selbst startet manchmal gleich nach dem Hochfahren neu. Dann hier warten statt alles scheitern zu lassen.
+for versuch in 1 2 3 4 5; do
+  adb install -r -g $APK/debug/app-debug.apk && break
+  echo "Emulator noch nicht bereit (Versuch $versuch)"
+  sleep 20
+  adb wait-for-device
+  timeout 90 adb shell 'until service check package | grep -q ": found"; do sleep 2; done'
+done
 adb install -r -g $APK/androidTest/debug/app-debug-androidTest.apk
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
