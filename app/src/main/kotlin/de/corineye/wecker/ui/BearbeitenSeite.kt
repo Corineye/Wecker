@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,12 +23,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,14 +49,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -149,6 +150,8 @@ fun BearbeitenSeite(
             }
         },
         untenHoehe = 104.dp,
+        // Das Zeitrad steht in der Mitte zwischen den Knöpfen und darf neben ihnen beginnen.
+        obenHoehe = 12.dp,
     ) { rand ->
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(rand)) {
             SchmaleSpalte {
@@ -215,11 +218,11 @@ fun BearbeitenSeite(
                         Trenner()
                         Row(Modifier.padding(ZeilenRand), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.AutoMirrored.Outlined.VolumeUp, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Slider(
+                            Regler(
                                 w.lautstaerke.toFloat(),
                                 { w = w.copy(lautstaerke = (it / 10).roundToInt() * 10) },
+                                10f..100f,
                                 Modifier.weight(1f).padding(horizontal = 16.dp).semantics { contentDescription = "Lautstärke" },
-                                valueRange = 10f..100f,
                             )
                             Text("${w.lautstaerke} %", Modifier.widthIn(min = 48.dp))
                         }
@@ -324,6 +327,10 @@ private fun Wochentage(tage: Set<Int>, aendern: (Set<Int>) -> Unit) = Row(
             ) {
                 Text(
                     lang.take(2),
+                    maxLines = 1,
+                    softWrap = false,
+                    // Der Kreis wächst nicht mit, deshalb hat die Schrift hier eine Obergrenze.
+                    fontSize = with(LocalDensity.current) { minOf(MaterialTheme.typography.labelLarge.fontSize.toPx(), 17.dp.toPx()).toSp() },
                     color = if (an) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge,
                 )
@@ -332,41 +339,27 @@ private fun Wochentage(tage: Set<Int>, aendern: (Set<Int>) -> Unit) = Row(
     }
 }
 
+/** Uhrzeit eintippen, als Ergänzung zum Zeitrad. */
 @Composable
 private fun UhrDialog(stunde: Int, minute: Int, abbrechen: () -> Unit, fertig: (Int, Int) -> Unit) {
     val uhr = rememberTimePickerState(stunde, minute, DateFormat.is24HourFormat(LocalContext.current))
-    val hoehe = LocalConfiguration.current.screenHeightDp
-    var tippen by rememberSaveable { mutableStateOf(false) }
-    // Quer gehalten passt das Zifferblatt nicht, dann gibt es nur die Eingabefelder.
-    val platz = hoehe >= 560
+    val flach = LocalConfiguration.current.screenHeightDp < 480
+    val knoepfe = @Composable {
+        TextButton(onClick = abbrechen) { Text("Abbrechen", maxLines = 1, softWrap = false) }
+        TextButton(onClick = { fertig(uhr.hour, uhr.minute) }) { Text("OK", maxLines = 1, softWrap = false) }
+    }
     Dialog(onDismissRequest = abbrechen, DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            Modifier.padding(16.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Column(
-                Modifier.widthIn(max = if (platz) 360.dp else 560.dp).verticalScroll(rememberScrollState()).padding(if (platz) 24.dp else 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (platz) {
-                    Text("Uhrzeit", Modifier.fillMaxWidth().padding(bottom = 20.dp), style = MaterialTheme.typography.labelLarge)
-                    if (tippen) TimeInput(uhr) else TimePicker(uhr)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { tippen = !tippen }) { Text(if (tippen) "Zifferblatt" else "Tippen") }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = abbrechen) { Text("Abbrechen") }
-                        TextButton(onClick = { fertig(uhr.hour, uhr.minute) }) { Text("OK") }
-                    }
-                } else {
-                    // Neben der Uhrzeit bleiben die Knöpfe auch über der Tastatur erreichbar.
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TimeInput(uhr)
-                        Column {
-                            TextButton(onClick = { fertig(uhr.hour, uhr.minute) }) { Text("OK") }
-                            TextButton(onClick = abbrechen) { Text("Abbrechen") }
-                        }
-                    }
+        Surface(Modifier.padding(16.dp), shape = KartenForm, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            if (flach) {
+                // Neben der Uhrzeit bleiben die Knöpfe auch über der Tastatur erreichbar.
+                Row(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(16.dp)) {
+                    TimeInput(uhr)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) { knoepfe() }
+                }
+            } else {
+                Column(Modifier.width(IntrinsicSize.Min).verticalScroll(rememberScrollState()).padding(24.dp)) {
+                    TimeInput(uhr)
+                    FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.End) { knoepfe() }
                 }
             }
         }
@@ -408,21 +401,21 @@ private fun SchlummerWahl(w: Wecker, schliessen: () -> Unit, aendern: (Wecker) -
             Text("Schlummern", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(20.dp))
             Text(if (w.schlummerMinuten == 0) "Aus" else "${w.schlummerMinuten} Minuten")
-            Slider(
+            Regler(
                 w.schlummerMinuten.toFloat(),
                 { aendern(w.copy(schlummerMinuten = it.roundToInt())) },
+                0f..20f,
                 Modifier.semantics { contentDescription = "Schlummerdauer in Minuten" },
-                valueRange = 0f..20f,
             )
             if (w.schlummerMinuten > 0) {
                 Spacer(Modifier.height(12.dp))
                 val oft = w.schlummerAnzahl
                 Text(if (oft == 0) "Beliebig oft" else if (oft == 1) "Höchstens einmal" else "Höchstens $oft-mal")
-                Slider(
+                Regler(
                     (if (oft == 0) 11 else oft).toFloat(),
                     { aendern(w.copy(schlummerAnzahl = it.roundToInt().let { n -> if (n > 10) 0 else n })) },
+                    1f..11f,
                     Modifier.semantics { contentDescription = "Wie oft schlummern" },
-                    valueRange = 1f..11f,
                 )
             }
         }

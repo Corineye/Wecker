@@ -5,8 +5,13 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -114,16 +119,23 @@ fun HauptSeite(
         unten = {
             Column(Modifier.widthIn(max = 460.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 SnackbarHost(hinweise)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row {
                     Leiste(reiter, Modifier.weight(1f)) { reiter = it }
-                    GlasKnopf(
-                        Icons.Outlined.Add,
-                        "Neuer Wecker",
-                        neu,
-                        groesse = 64.dp,
-                        ton = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
-                        farbe = MaterialTheme.colorScheme.onPrimary,
-                    )
+                    AnimatedVisibility(
+                        reiter == Reiter.WECKER,
+                        enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
+                        exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start),
+                    ) {
+                        GlasKnopf(
+                            Icons.Outlined.Add,
+                            "Neuer Wecker",
+                            neu,
+                            Modifier.padding(start = 12.dp),
+                            groesse = 64.dp,
+                            ton = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                            farbe = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
                 }
             }
         },

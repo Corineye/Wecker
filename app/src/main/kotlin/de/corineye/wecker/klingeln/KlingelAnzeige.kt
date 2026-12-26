@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -73,16 +74,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import de.corineye.wecker.daten.Daten
 import de.corineye.wecker.daten.Schluessel
 import de.corineye.wecker.daten.SchluesselArt
@@ -99,6 +98,7 @@ import de.corineye.wecker.ui.Ziffern
 import de.corineye.wecker.ui.glas
 import de.corineye.wecker.ui.glasGrund
 import de.corineye.wecker.ui.jetztMinute
+import de.corineye.wecker.ui.kartenFarbe
 import de.corineye.wecker.ui.rememberGlasGrund
 import de.corineye.wecker.ui.uhrzeit
 import java.time.Instant
@@ -248,14 +248,7 @@ private fun GrosseZeit(zeit: Uhrzeit, untereinander: Boolean, modifier: Modifier
         val zeichen = if (untereinander) 1.5f else if (zeit.zusatz == null) 2.6f else 3.1f
         val hoehe = minOf(maxHeight / (zeilen * 0.86f + 0.1f), maxWidth / zeichen)
         val sp = with(LocalDensity.current) { hoehe.toSp() }
-        // Ohne Trim.None behält eine einzelne Zeile die volle Höhe der Schrift und die Minuten rutschen aus dem Bild.
-        val stil = Ziffern.copy(
-            fontSize = sp,
-            lineHeight = 0.86f.em,
-            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-            color = farbe,
-        )
+        val stil = Ziffern.copy(fontSize = sp, lineHeight = TextUnit.Unspecified, color = farbe)
         val zusatz = @Composable { grund: Modifier ->
             if (zeit.zusatz != null) {
                 Text(
@@ -268,9 +261,11 @@ private fun GrosseZeit(zeit: Uhrzeit, untereinander: Boolean, modifier: Modifier
                 )
             }
         }
+        // Die Zeilen bekommen ihre Höhe von hier. Die Schrift selbst ist höher und darf darüber hinausragen.
+        val zeile = Modifier.height(hoehe * 0.86f).wrapContentHeight(unbounded = true)
         Column {
-            if (untereinander) Text(zeit.stunde, style = stil, maxLines = 1, softWrap = false)
-            Row {
+            if (untereinander) Text(zeit.stunde, zeile, style = stil, maxLines = 1, softWrap = false)
+            Row(zeile) {
                 Text(
                     if (untereinander) zeit.minute else zeit.text,
                     Modifier.alignByBaseline(),
@@ -543,10 +538,11 @@ private fun Fertig(daten: Daten, w: Wecker, schliessen: () -> Unit) {
             schliessen()
         }
     }
-    Surface(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().morgenrot(), Alignment.Center) {
         Column(
-            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
-            Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+            Modifier.widthIn(max = 480.dp).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+            Arrangement.spacedBy(24.dp),
+            Alignment.CenterHorizontally,
         ) {
             Text(
                 when (stunde) {
@@ -555,19 +551,28 @@ private fun Fertig(daten: Daten, w: Wecker, schliessen: () -> Unit) {
                     else -> "Guten Abend"
                 },
                 style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
             )
             if (w.aufgabe.isNotBlank()) {
-                Text("Das steht jetzt an:", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(w.aufgabe, style = MaterialTheme.typography.headlineSmall)
+                Column(
+                    Modifier.fillMaxWidth().background(kartenFarbe(), KartenForm).padding(24.dp),
+                    Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("Das steht jetzt an", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(w.aufgabe, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                }
             }
             Termin.naechsterUeberhaupt(daten, jetzt)?.let { (_, zeit) ->
                 Text(
                     "Nächster Wecker in ${Termin.dauerText(jetzt, zeit)}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
-            Button(onClick = schliessen, Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(min = 56.dp)) {
-                Text(if (w.aufgabe.isBlank()) "Schließen" else "Erledigt")
+            Button(onClick = schliessen, Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+                Text(if (w.aufgabe.isBlank()) "Schließen" else "Erledigt", style = MaterialTheme.typography.titleMedium)
             }
         }
     }

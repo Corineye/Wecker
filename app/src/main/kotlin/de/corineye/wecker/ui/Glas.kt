@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -93,6 +94,9 @@ fun Modifier.glas(ecke: Dp, ton: Color = Color.Unspecified, grund: GlasGrund? = 
     )
     return this
         .onGloballyPositioned { ort = it.positionInRoot() }
+        // Auf weißen Karten hebt sich helles Glas nur durch diese feine Kante ab.
+        .border(0.5.dp, Color.Black.copy(alpha = if (dunkel) 0f else 0.12f), form)
+        .padding(0.5.dp)
         .clip(form)
         .drawBehind {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && grund != null && size.minDimension > 0f) {

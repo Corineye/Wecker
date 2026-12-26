@@ -3,6 +3,7 @@ package de.corineye.wecker.ui
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,10 +40,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,6 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -67,11 +74,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** Uhrzeit in der Schreibweise des Handys, bei 12 Stunden mit getrenntem AM/PM. */
 data class Uhrzeit(val stunde: String, val minute: String, val zusatz: String?) {
@@ -119,6 +127,7 @@ fun GlasSeite(
     oben: (@Composable RowScope.() -> Unit)? = null,
     unten: (@Composable BoxScope.() -> Unit)? = null,
     untenHoehe: Dp = 88.dp,
+    obenHoehe: Dp = 72.dp,
     inhalt: @Composable (PaddingValues) -> Unit,
 ) {
     val grund = rememberGlasGrund()
@@ -128,7 +137,7 @@ fun GlasSeite(
     val seiten = PaddingValues(
         start = rand.calculateStartPadding(richtung),
         end = rand.calculateEndPadding(richtung),
-        top = oberkante + if (oben != null) 72.dp else 8.dp,
+        top = oberkante + if (oben != null) obenHoehe else 8.dp,
         bottom = rand.calculateBottomPadding() + if (unten != null) untenHoehe else 24.dp,
     )
     val flaeche = MaterialTheme.colorScheme.surface
@@ -151,6 +160,12 @@ fun GlasSeite(
                 )
             }
             if (unten != null) {
+                // Der Inhalt läuft unter der Glasleiste aus, statt an ihrer Unterkante wieder scharf aufzutauchen.
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(rand.calculateBottomPadding() + 56.dp).background(
+                        Brush.verticalGradient(0f to flaeche.copy(alpha = 0f), 0.7f to flaeche.copy(alpha = 0.94f)),
+                    ),
+                )
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp),
                     contentAlignment = Alignment.BottomCenter,
@@ -266,6 +281,30 @@ fun SchalterBild(an: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.size(54.dp, 32.dp).background(bahn, CircleShape).padding(4.dp)) {
         Box(Modifier.offset { IntOffset((lage * 22.dp.toPx()).roundToInt(), 0) }.size(24.dp).background(knopf, CircleShape))
     }
+}
+
+/** Schieberegler mit runder weißer Kappe, passend zum Schalter. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Regler(wert: Float, aendern: (Float) -> Unit, bereich: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier) {
+    val s = MaterialTheme.colorScheme
+    Slider(
+        wert,
+        aendern,
+        modifier,
+        valueRange = bereich,
+        thumb = { Box(Modifier.size(26.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape)) },
+        track = {
+            val teil = (wert - bereich.start) / (bereich.endInclusive - bereich.start)
+            Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                val rund = CornerRadius(size.height / 2)
+                val rechts = layoutDirection == LayoutDirection.Rtl
+                drawRoundRect(s.onSurface.copy(alpha = 0.14f), cornerRadius = rund)
+                val breite = size.width * teil
+                drawRoundRect(s.primary, Offset(if (rechts) size.width - breite else 0f, 0f), Size(breite, size.height), rund)
+            }
+        },
+    )
 }
 
 /** Federnde Bewegung ohne Überschwingen, überall dieselbe. */
