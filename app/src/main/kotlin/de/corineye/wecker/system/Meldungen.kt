@@ -138,7 +138,7 @@ object Meldungen {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun zeigen(context: Context, id: Int, n: Notification) {
+    fun zeigen(context: Context, id: Int, n: Notification) {
         val erlaubt = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED

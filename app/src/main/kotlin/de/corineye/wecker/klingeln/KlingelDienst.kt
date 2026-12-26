@@ -11,7 +11,6 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import de.corineye.wecker.daten.Klingelnd
@@ -175,8 +174,15 @@ class KlingelDienst : LifecycleService() {
         var scannerOffen = false
 
         fun starten(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, KlingelDienst::class.java))
-            laeuft = true
+            val dienst = context.startForegroundService(Intent(context, KlingelDienst::class.java))
+            if (dienst != null) {
+                laeuft = true
+            } else {
+                // Bis Android 11 lehnt das System den Dienst still ab, wenn die App unter „Akku“ eingeschränkt ist.
+                // Die Vollbild-Mitteilung öffnet dann den Klingelbildschirm, und der darf den Dienst starten.
+                Log.w("Wecker", "Klingeldienst abgelehnt, öffne den Klingelbildschirm")
+                Meldungen.zeigen(context, Meldungen.KLINGELN_ID, Meldungen.klingelt(context, Speicher.jetzt, leise = false))
+            }
         }
     }
 }

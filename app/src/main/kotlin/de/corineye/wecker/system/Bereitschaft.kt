@@ -2,6 +2,7 @@ package de.corineye.wecker.system
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -110,6 +111,10 @@ object Bereitschaft {
     }
 
     private fun akkuFrei(c: Context) =
+        ausgenommen(c) &&
+            !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && c.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
+
+    private fun ausgenommen(c: Context) =
         c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
 
     /** Öffnet die passende Seite in den Android-Einstellungen. */
@@ -129,7 +134,7 @@ object Bereitschaft {
             Behebung.STILLE -> Intent("android.settings.ZEN_MODE_SETTINGS")
             Behebung.NFC -> Intent(Settings.ACTION_NFC_SETTINGS)
             // Android fragt direkt nach, ein Tippen auf „Zulassen“ genügt.
-            Behebung.AKKU -> if (akkuFrei(c)) app else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, paket)
+            Behebung.AKKU -> if (ausgenommen(c)) app else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, paket)
             Behebung.KAMERA -> app
         } ?: app
         try {

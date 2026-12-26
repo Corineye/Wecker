@@ -54,6 +54,11 @@ class KlingelActivity : ComponentActivity() {
         sichtbar.value = true
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (Speicher.jetzt.klingelt.isNotEmpty() && !KlingelDienst.laeuft) KlingelDienst.starten(this)
+    }
+
     override fun onStop() {
         super.onStop()
         sichtbar.value = false
