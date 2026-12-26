@@ -3,6 +3,7 @@ package de.corineye.wecker.klingeln
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.AlarmOff
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,9 +56,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -68,12 +73,16 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import de.corineye.wecker.daten.Daten
 import de.corineye.wecker.daten.Schluessel
 import de.corineye.wecker.daten.SchluesselArt
@@ -83,12 +92,15 @@ import de.corineye.wecker.schluessel.NfcErgebnis
 import de.corineye.wecker.schluessel.NfcLesen
 import de.corineye.wecker.schluessel.Pruefwert
 import de.corineye.wecker.ui.KameraScan
+import de.corineye.wecker.ui.KartenForm
+import de.corineye.wecker.ui.LocalGlasGrund
 import de.corineye.wecker.ui.Uhrzeit
 import de.corineye.wecker.ui.Ziffern
+import de.corineye.wecker.ui.glas
+import de.corineye.wecker.ui.glasGrund
 import de.corineye.wecker.ui.jetztMinute
+import de.corineye.wecker.ui.rememberGlasGrund
 import de.corineye.wecker.ui.uhrzeit
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -96,6 +108,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.random.Random
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class Schritt { KLINGELT, SCHLUESSEL, NOTAUSGANG }
 
@@ -168,47 +182,80 @@ fun KlingelAnzeige(
 private fun Klingelt(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, ausschalten: () -> Unit) {
     val jetzt = Instant.ofEpochMilli(jetztMinute()).atZone(ZoneId.systemDefault())
     val zeit = uhrzeit(jetzt.hour, jetzt.minute)
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer).safeDrawingPadding(),
-    ) {
-        val quer = maxWidth > maxHeight && maxHeight < 600.dp
-        val farbe = MaterialTheme.colorScheme.onPrimaryContainer
-        if (quer) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    GrosseZeit(zeit, farbe, untereinander = false, Modifier.weight(1f, fill = false))
-                    Beschriftung(w, jetzt, farbe)
+    val grund = rememberGlasGrund()
+    CompositionLocalProvider(LocalGlasGrund provides grund) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            Box(Modifier.matchParentSize().glasGrund(grund).morgenrot())
+            val quer = maxWidth > maxHeight && maxHeight < 600.dp
+            if (quer) {
+                Row(
+                    Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 32.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Beschriftung(w, jetzt)
+                        GrosseZeit(zeit, untereinander = false, Modifier.weight(1f, fill = false))
+                    }
+                    Spacer(Modifier.width(32.dp))
+                    Knoepfe(w, code, schlummern, ausschalten, Modifier.weight(1f))
                 }
-                Spacer(Modifier.width(32.dp))
-                Knoepfe(w, code, schlummern, ausschalten, Modifier.weight(1f))
-            }
-        } else {
-            Column(
-                Modifier.fillMaxHeight().widthIn(max = 480.dp).fillMaxWidth().align(Alignment.TopCenter)
-                    .padding(horizontal = 28.dp, vertical = 24.dp),
-            ) {
-                GrosseZeit(zeit, farbe, untereinander = true, Modifier.weight(1f))
-                Beschriftung(w, jetzt, farbe)
-                Spacer(Modifier.height(28.dp))
-                Knoepfe(w, code, schlummern, ausschalten, Modifier.fillMaxWidth())
+            } else {
+                Column(
+                    Modifier.fillMaxHeight().widthIn(max = 480.dp).fillMaxWidth().align(Alignment.TopCenter)
+                        .safeDrawingPadding().padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Beschriftung(w, jetzt)
+                    GrosseZeit(zeit, untereinander = true, Modifier.weight(1f).padding(vertical = 16.dp))
+                    Knoepfe(w, code, schlummern, ausschalten, Modifier.fillMaxWidth())
+                }
             }
         }
     }
 }
 
+/** Kräftiges Licht vom unteren Rand, wie kurz vor Sonnenaufgang. */
+@Composable
+private fun Modifier.morgenrot(): Modifier {
+    val s = MaterialTheme.colorScheme
+    val dunkel = s.surface.luminance() < 0.5f
+    val kern = if (dunkel) s.primary.copy(alpha = 0.75f) else s.primaryContainer
+    val saum = if (dunkel) s.tertiary.copy(alpha = 0.28f) else s.primaryContainer.copy(alpha = 0.45f)
+    return drawBehind {
+        drawRect(s.surface)
+        drawRect(
+            Brush.radialGradient(
+                0f to kern,
+                0.45f to saum,
+                1f to Color.Transparent,
+                center = Offset(size.width / 2, size.height * 1.08f),
+                radius = maxOf(size.width, size.height) * 0.85f,
+            ),
+        )
+    }
+}
+
 /** Füllt den freien Platz, unabhängig von der Schriftgröße des Handys. */
 @Composable
-private fun GrosseZeit(zeit: Uhrzeit, farbe: Color, untereinander: Boolean, modifier: Modifier) {
+private fun GrosseZeit(zeit: Uhrzeit, untereinander: Boolean, modifier: Modifier) {
+    val farbe = MaterialTheme.colorScheme.onSurface
     BoxWithConstraints(
         modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = zeit.gesprochen },
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = Alignment.Center,
     ) {
         // Eine Ziffer ist gut 0,6-mal so breit wie die Schriftgröße, eine Zeile 0,86-mal so hoch.
         val zeilen = if (untereinander) 2 else 1
         val zeichen = if (untereinander) 1.5f else if (zeit.zusatz == null) 2.6f else 3.1f
         val hoehe = minOf(maxHeight / (zeilen * 0.86f + 0.1f), maxWidth / zeichen)
         val sp = with(LocalDensity.current) { hoehe.toSp() }
-        val stil = Ziffern.copy(fontSize = sp, lineHeight = sp * 0.86f, color = farbe)
+        // Ohne Trim.None behält eine einzelne Zeile die volle Höhe der Schrift und die Minuten rutschen aus dem Bild.
+        val stil = Ziffern.copy(
+            fontSize = sp,
+            lineHeight = 0.86f.em,
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            color = farbe,
+        )
         val zusatz = @Composable { grund: Modifier ->
             if (zeit.zusatz != null) {
                 Text(
@@ -238,46 +285,56 @@ private fun GrosseZeit(zeit: Uhrzeit, farbe: Color, untereinander: Boolean, modi
 }
 
 @Composable
-private fun Beschriftung(w: Wecker, jetzt: ZonedDateTime, farbe: Color) {
-    if (w.name.isNotBlank()) {
-        Text(w.name, style = MaterialTheme.typography.headlineSmall, color = farbe, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
+private fun Beschriftung(w: Wecker, jetzt: ZonedDateTime) {
     Text(
         jetzt.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)),
-        style = MaterialTheme.typography.bodyLarge,
-        color = farbe,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
     )
+    if (w.name.isNotBlank()) {
+        Text(
+            w.name,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable
 private fun Knoepfe(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, ausschalten: () -> Unit, modifier: Modifier) {
-    val dunkel = MaterialTheme.colorScheme.onPrimaryContainer
-    val hell = MaterialTheme.colorScheme.primaryContainer
+    val s = MaterialTheme.colorScheme
     Column(modifier, Arrangement.spacedBy(14.dp)) {
         if (schlummern != null) {
-            Button(
-                onClick = schlummern,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = dunkel.copy(alpha = 0.12f), contentColor = dunkel),
-            ) {
-                Text("Noch ${w.schlummerMinuten} Minuten", style = MaterialTheme.typography.titleLarge)
-            }
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 72.dp).glas(36.dp)
+                    .clickable(role = Role.Button, onClick = schlummern).padding(horizontal = 24.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Noch ${w.schlummerMinuten} Minuten", style = MaterialTheme.typography.titleLarge) }
         }
         if (code == null) {
             Wischen("Ausschalten", ausschalten)
         } else {
-            Button(
-                onClick = ausschalten,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = dunkel, contentColor = hell),
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 72.dp).glas(36.dp, s.primary.copy(alpha = 0.90f))
+                    .clickable(role = Role.Button, onClick = ausschalten).padding(horizontal = 24.dp, vertical = 12.dp),
+                Arrangement.Center,
+                Alignment.CenterVertically,
             ) {
-                Icon(if (code.art == SchluesselArt.NFC) Icons.Outlined.Nfc else Icons.Outlined.QrCodeScanner, null)
-                Spacer(Modifier.width(12.dp))
+                Icon(if (code.art == SchluesselArt.NFC) Icons.Outlined.Nfc else Icons.Outlined.QrCodeScanner, null, tint = s.onPrimary)
+                Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("Ausschalten", style = MaterialTheme.typography.titleLarge)
-                    Text(code.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Ausschalten", style = MaterialTheme.typography.titleLarge, color = s.onPrimary)
+                    Text(
+                        code.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = s.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -287,8 +344,7 @@ private fun Knoepfe(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, aus
 /** Schieberegler zum Ausschalten, damit ein verschlafener Griff aufs Handy nicht reicht. */
 @Composable
 private fun Wischen(text: String, geschafft: () -> Unit) {
-    val dunkel = MaterialTheme.colorScheme.onPrimaryContainer
-    val hell = MaterialTheme.colorScheme.primaryContainer
+    val farben = MaterialTheme.colorScheme
     val griff = 60.dp
     val rand = 6.dp
     val bereich = rememberCoroutineScope()
@@ -301,7 +357,7 @@ private fun Wischen(text: String, geschafft: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(griff + rand * 2)
-            .background(dunkel, RoundedCornerShape(24.dp))
+            .glas(36.dp)
             .onSizeChanged { weite = (it.width - abzug).coerceAtLeast(1f) }
             .draggable(
                 rememberDraggableState { d -> bereich.launch { x.snapTo((x.value + d).coerceIn(0f, weite)) } },
@@ -330,7 +386,7 @@ private fun Wischen(text: String, geschafft: () -> Unit) {
             text,
             Modifier.fillMaxWidth().padding(start = griff, end = 16.dp),
             style = MaterialTheme.typography.titleLarge,
-            color = hell.copy(alpha = (1f - x.value / weite * 1.6f).coerceIn(0f, 1f)),
+            color = farben.onSurface.copy(alpha = (1f - x.value / weite * 1.6f).coerceIn(0f, 1f)),
             textAlign = TextAlign.Center,
         )
         Box(
@@ -338,9 +394,9 @@ private fun Wischen(text: String, geschafft: () -> Unit) {
                 .padding(rand)
                 .offset { IntOffset(x.value.roundToInt(), 0) }
                 .size(griff)
-                .background(hell, RoundedCornerShape(18.dp)),
+                .background(farben.primary, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Outlined.AlarmOff, null, tint = dunkel) }
+        ) { Icon(Icons.Outlined.AlarmOff, null, tint = farben.onPrimary) }
     }
 }
 
@@ -381,7 +437,7 @@ private fun SchluesselZeigen(
             color = if (hinweis != null) MaterialTheme.colorScheme.error else LocalContentColor.current,
         )
         if (code.art == SchluesselArt.CODE) {
-            KameraScan(Modifier.weight(1f).fillMaxWidth()) {
+            KameraScan(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).clip(KartenForm)) {
                 if (Pruefwert.passt(code, it)) passt() else ablehnen("Das ist der falsche Code")
             }
         } else {

@@ -5,18 +5,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -26,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -65,50 +66,52 @@ fun nfcVorhanden(): Boolean {
     return remember { NfcAdapter.getDefaultAdapter(context) != null }
 }
 
-fun Modifier.navigationBarsRand() = navigationBarsPadding()
-
-/** Liste aller Codes und Tags, erreichbar über die Einstellungen. */
+/** Alle Codes und Tags. */
 @Composable
-fun SchluesselSeite(daten: Daten, zurueck: () -> Unit) {
-    var neu by rememberSaveable { mutableStateOf<SchluesselArt?>(null) }
+fun SchluesselListe(daten: Daten, rand: PaddingValues, neu: (SchluesselArt) -> Unit) {
     var weg by remember { mutableStateOf<Schluessel?>(null) }
-    neu?.let { art ->
-        SchluesselNeu(art, daten, abbrechen = { neu = null }, fertig = { neu = null })
-        return
-    }
     // Solange etwas schlummert, darf sein Code nicht verschwinden.
     val gesperrt = daten.schlummert.mapNotNull { daten.wecker(it.weckerId)?.schluesselId }
 
-    Scaffold(topBar = { ZurueckLeiste("Codes und NFC-Tags", zurueck) }) { rand ->
-        Column(Modifier.fillMaxSize().padding(rand).verticalScroll(rememberScrollState())) {
-            SchmaleSpalte {
-                daten.schluessel.forEach { s ->
-                    val anzahl = daten.wecker.count { it.schluesselId == s.id }
-                    Zeile(
-                        s.name,
-                        text = s.typ + when (anzahl) {
-                            0 -> ", nicht benutzt"
-                            1 -> ", bei einem Wecker"
-                            else -> ", bei $anzahl Weckern"
-                        },
-                        icon = if (s.art == SchluesselArt.NFC) Icons.Outlined.Nfc else Icons.Outlined.QrCodeScanner,
-                        rechts = {
-                            IconButton(onClick = { weg = s }, enabled = s.id !in gesperrt) {
-                                Icon(Icons.Outlined.DeleteOutline, "${s.name} löschen")
-                            }
-                        },
-                    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(rand)) {
+        SchmaleSpalte {
+            Ueberschrift("Codes")
+            if (daten.schluessel.isNotEmpty()) {
+                Karte {
+                    daten.schluessel.forEachIndexed { i, s ->
+                        if (i > 0) Trenner()
+                        val anzahl = daten.wecker.count { it.schluesselId == s.id }
+                        Zeile(
+                            s.name,
+                            text = s.typ + when (anzahl) {
+                                0 -> ", nicht benutzt"
+                                1 -> ", bei einem Wecker"
+                                else -> ", bei $anzahl Weckern"
+                            },
+                            icon = if (s.art == SchluesselArt.NFC) Icons.Outlined.Nfc else Icons.Outlined.QrCodeScanner,
+                            rechts = {
+                                IconButton(onClick = { weg = s }, enabled = s.id !in gesperrt) {
+                                    Icon(Icons.Outlined.DeleteOutline, "${s.name} löschen")
+                                }
+                            },
+                        )
+                    }
                 }
-                if (daten.schluessel.isNotEmpty()) Abschnitt("Hinzufügen")
-                Zeile("Strichcode oder QR-Code scannen", icon = Icons.Outlined.QrCodeScanner, onClick = { neu = SchluesselArt.CODE })
-                if (nfcVorhanden()) Zeile("NFC-Tag einlesen", icon = Icons.Outlined.Nfc, onClick = { neu = SchluesselArt.NFC })
-                Text(
-                    "Gespeichert wird nur ein Prüfwert. Was in deinem Code steht, lässt sich daraus nicht zurücklesen.",
-                    Modifier.padding(24.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Abschnitt("Hinzufügen")
             }
+            Karte {
+                Zeile("Strichcode oder QR-Code scannen", icon = Icons.Outlined.QrCodeScanner, onClick = { neu(SchluesselArt.CODE) })
+                if (nfcVorhanden()) {
+                    Trenner()
+                    Zeile("NFC-Tag einlesen", icon = Icons.Outlined.Nfc, onClick = { neu(SchluesselArt.NFC) })
+                }
+            }
+            Text(
+                "Gespeichert wird nur ein Prüfwert. Was in deinem Code steht, lässt sich daraus nicht zurücklesen.",
+                Modifier.padding(horizontal = 28.dp, vertical = 14.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     weg?.let { s ->
@@ -144,7 +147,9 @@ fun SchluesselNeu(art: SchluesselArt, daten: Daten, abbrechen: () -> Unit, ferti
     var hinweis by remember { mutableStateOf<String?>(null) }
     BackHandler { if (gelesen != null) gelesen = null else abbrechen() }
 
-    Scaffold(topBar = { ZurueckLeiste(if (art == SchluesselArt.CODE) "Code scannen" else "NFC-Tag einlesen", abbrechen) }) { rand ->
+    GlasSeite(
+        oben = { GlasKnopf(Icons.AutoMirrored.Outlined.ArrowBack, "Zurück", { if (gelesen != null) gelesen = null else abbrechen() }) },
+    ) { rand ->
         Column(Modifier.fillMaxSize().padding(rand)) {
             val g = gelesen
             when {
@@ -152,9 +157,10 @@ fun SchluesselNeu(art: SchluesselArt, daten: Daten, abbrechen: () -> Unit, ferti
                 art == SchluesselArt.CODE -> {
                     Text(
                         "Halte den Code in den Rahmen. Nimm etwas, das morgens nicht am Bett liegt.",
-                        Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        Modifier.padding(horizontal = 28.dp).padding(bottom = 16.dp),
+                        style = MaterialTheme.typography.titleMedium,
                     )
-                    KameraScan(Modifier.weight(1f).fillMaxWidth()) { gelesen = it }
+                    KameraScan(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp).clip(KartenForm)) { gelesen = it }
                 }
                 else -> NfcEinlesen(hinweis, Modifier.weight(1f)) {
                     when (it) {

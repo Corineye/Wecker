@@ -1,29 +1,51 @@
 package de.corineye.wecker.ui
 
 import android.text.format.DateFormat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -31,16 +53,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /** Uhrzeit in der Schreibweise des Handys, bei 12 Stunden mit getrenntem AM/PM. */
 data class Uhrzeit(val stunde: String, val minute: String, val zusatz: String?) {
@@ -73,29 +104,114 @@ fun jetztMinute(): Long {
 
 /** Hält Text und Regler auf Tablets und quer gehaltenen Handys in lesbarer Breite. */
 @Composable
-fun SchmaleSpalte(modifier: Modifier = Modifier, inhalt: @Composable () -> Unit) {
+fun SchmaleSpalte(modifier: Modifier = Modifier, inhalt: @Composable ColumnScope.() -> Unit) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) { inhalt() }
+        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth(), content = inhalt)
+    }
+}
+
+/**
+ * Grundgerüst jeder Seite: Der Inhalt läuft über den ganzen Bildschirm, Knöpfe schweben als Glas darüber.
+ * [inhalt] bekommt die Ränder, die unter Statusleiste und Knöpfen frei bleiben müssen.
+ */
+@Composable
+fun GlasSeite(
+    oben: (@Composable RowScope.() -> Unit)? = null,
+    unten: (@Composable BoxScope.() -> Unit)? = null,
+    untenHoehe: Dp = 88.dp,
+    inhalt: @Composable (PaddingValues) -> Unit,
+) {
+    val grund = rememberGlasGrund()
+    val rand = WindowInsets.safeDrawing.asPaddingValues()
+    val oberkante = rand.calculateTopPadding()
+    val richtung = LocalLayoutDirection.current
+    val seiten = PaddingValues(
+        start = rand.calculateStartPadding(richtung),
+        end = rand.calculateEndPadding(richtung),
+        top = oberkante + if (oben != null) 72.dp else 8.dp,
+        bottom = rand.calculateBottomPadding() + if (unten != null) untenHoehe else 24.dp,
+    )
+    val flaeche = MaterialTheme.colorScheme.surface
+    CompositionLocalProvider(LocalGlasGrund provides grund, LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().glasGrund(grund).farbschein()) { inhalt(seiten) }
+            // Uhrzeit und Akku bleiben lesbar, wenn Text darunter durchläuft.
+            Box(
+                Modifier.fillMaxWidth().height(oberkante + 12.dp).background(
+                    Brush.verticalGradient(listOf(flaeche.copy(alpha = 0.92f), flaeche.copy(alpha = 0f))),
+                ),
+            )
+            if (oben != null) {
+                Row(
+                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    Arrangement.SpaceBetween,
+                    Alignment.CenterVertically,
+                    oben,
+                )
+            }
+            if (unten != null) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                    content = unten,
+                )
+            }
+        }
+    }
+}
+
+/** Unterseite mit Zurück-Knopf und großer Überschrift. */
+@Composable
+fun UnterSeite(titel: String, zurueck: () -> Unit, inhalt: @Composable ColumnScope.() -> Unit) = GlasSeite(
+    oben = { GlasKnopf(Icons.AutoMirrored.Outlined.ArrowBack, "Zurück", zurueck) },
+) { rand ->
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(rand)) {
+        SchmaleSpalte {
+            Ueberschrift(titel)
+            inhalt()
+        }
     }
 }
 
 @Composable
-fun ZurueckLeiste(titel: String, zurueck: () -> Unit) = TopAppBar(
-    title = { Text(titel) },
-    navigationIcon = {
-        IconButton(onClick = zurueck) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Zurück") }
-    },
+fun Ueberschrift(titel: String) = Text(
+    titel,
+    Modifier.padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 16.dp).semantics { heading() },
+    style = MaterialTheme.typography.headlineLarge,
+    fontWeight = FontWeight.SemiBold,
 )
 
 @Composable
 fun Abschnitt(titel: String) = Text(
     titel,
-    Modifier.padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 4.dp).semantics { heading() },
+    Modifier.padding(start = 28.dp, end = 28.dp, top = 22.dp, bottom = 8.dp).semantics { heading() },
     style = MaterialTheme.typography.titleSmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
-val ZeilenRand = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+@Composable
+fun kartenFarbe(): Color {
+    val s = MaterialTheme.colorScheme
+    return if (s.surface.luminance() < 0.5f) s.surfaceContainerHigh.copy(alpha = 0.72f) else s.surfaceContainerLowest.copy(alpha = 0.82f)
+}
+
+val KartenForm = RoundedCornerShape(28.dp)
+
+/** Fasst zusammengehörige Zeilen in einer runden Karte zusammen. */
+@Composable
+fun Karte(modifier: Modifier = Modifier, inhalt: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().padding(horizontal = 14.dp).clip(KartenForm).background(kartenFarbe()).padding(vertical = 6.dp),
+    content = inhalt,
+)
+
+@Composable
+fun Trenner() = HorizontalDivider(
+    Modifier.padding(horizontal = 22.dp),
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+)
+
+val ZeilenRand = PaddingValues(horizontal = 22.dp, vertical = 12.dp)
 
 @Composable
 fun Zeile(
@@ -116,7 +232,7 @@ fun Zeile(
 ) {
     if (icon != null) {
         Icon(icon, null, Modifier.size(24.dp), tint = iconFarbe)
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(18.dp))
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(titel, style = MaterialTheme.typography.bodyLarge)
@@ -137,5 +253,25 @@ fun SchalterZeile(titel: String, an: Boolean, text: String? = null, icon: ImageV
         Modifier.toggleable(an, role = Role.Switch, onValueChange = aendern),
         text,
         icon,
-        rechts = { Switch(an, onCheckedChange = null) },
+        rechts = { SchalterBild(an) },
     )
+
+/** Schalter mit weißem Knopf. Bedient wird er von der Fläche, die ihn umgibt. */
+@Composable
+fun SchalterBild(an: Boolean, modifier: Modifier = Modifier) {
+    val lage by federn(if (an) 1f else 0f)
+    val s = MaterialTheme.colorScheme
+    val bahn = lerp(s.outline.copy(alpha = 0.55f), s.primary, lage.coerceIn(0f, 1f))
+    val knopf = if (an) s.onPrimary else Color.White
+    Box(modifier.size(54.dp, 32.dp).background(bahn, CircleShape).padding(4.dp)) {
+        Box(Modifier.offset { IntOffset((lage * 22.dp.toPx()).roundToInt(), 0) }.size(24.dp).background(knopf, CircleShape))
+    }
+}
+
+/** Federnde Bewegung ohne Überschwingen, überall dieselbe. */
+@Composable
+fun federn(ziel: Float) = animateFloatAsState(
+    ziel,
+    spring(dampingRatio = 0.85f, stiffness = 500f),
+    label = "federn",
+)

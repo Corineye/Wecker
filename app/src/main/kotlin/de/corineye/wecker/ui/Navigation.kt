@@ -23,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import de.corineye.wecker.daten.Daten
+import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Speicher
 import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
@@ -74,7 +75,7 @@ fun WeckerNavigation(daten: Daten, neuerWecker: Boolean, neuerWeckerGeoeffnet: (
         popExitTransition = { slideOutHorizontally(tween(220)) { it / 6 } + fadeOut(tween(160)) },
     ) {
         composable("start") {
-            StartSeite(
+            HauptSeite(
                 daten,
                 hinweise,
                 neu = { nav.zu("bearbeiten/0") },
@@ -92,8 +93,7 @@ fun WeckerNavigation(daten: Daten, neuerWecker: Boolean, neuerWeckerGeoeffnet: (
                     Planer.neuPlanen(context, w.id)
                     if (an) klingeltIn(neu)
                 },
-                einstellungen = { nav.zu("einstellungen") },
-                pruefen = { nav.zu("zuverlaessig") },
+                seite = { nav.zu(it) },
             )
         }
         composable("bearbeiten/{id}", listOf(navArgument("id") { type = NavType.IntType })) { eintrag ->
@@ -130,15 +130,11 @@ fun WeckerNavigation(daten: Daten, neuerWecker: Boolean, neuerWeckerGeoeffnet: (
                 },
             )
         }
-        composable("einstellungen") {
-            EinstellungenSeite(
-                daten,
-                zurueck = { nav.zurueck() },
-                oeffnen = { nav.zu(it) },
-            )
+        composable("neu/{art}") { eintrag ->
+            val art = SchluesselArt.valueOf(eintrag.arguments?.getString("art") ?: SchluesselArt.CODE.name)
+            SchluesselNeu(art, daten, abbrechen = { nav.zurueck() }, fertig = { nav.zurueck() })
         }
         composable("zuverlaessig") { ZuverlaessigSeite(daten) { nav.zurueck() } }
-        composable("schluessel") { SchluesselSeite(daten) { nav.zurueck() } }
         composable("verlauf") { VerlaufSeite(daten) { nav.zurueck() } }
     }
 }

@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,21 +41,20 @@ import androidx.compose.material.icons.outlined.Snooze
 import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -69,7 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -77,8 +75,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.IntentCompat
@@ -89,11 +87,11 @@ import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.klingeln.Klang
 import de.corineye.wecker.klingeln.Toene
-import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.Json
 
 private val WeckerSaver = Saver<Wecker, String>(
     save = { Json.encodeToString(Wecker.serializer(), it) },
@@ -114,8 +112,7 @@ fun BearbeitenSeite(
         mutableStateOf(daten.wecker(id) ?: neuerWecker(daten))
     }.value
     var w by rememberSaveable(id, stateSaver = WeckerSaver) { mutableStateOf(anfang) }
-    // Bei einem neuen Wecker ist die Uhrzeit immer die erste Frage.
-    var offen by rememberSaveable(id) { mutableStateOf(if (id == 0) Offen.UHR else Offen.NICHTS) }
+    var offen by rememberSaveable(id) { mutableStateOf(Offen.NICHTS) }
     val jetzt = maxOf(jetztMinute(), remember(w) { System.currentTimeMillis() })
     val schliessen = { if (w == anfang) zurueck() else offen = Offen.VERWERFEN }
 
@@ -133,135 +130,105 @@ fun BearbeitenSeite(
     }
     BackHandler(enabled = w != anfang) { schliessen() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(if (id == 0) "Neuer Wecker" else "Wecker bearbeiten") },
-                navigationIcon = { IconButton(onClick = schliessen) { Icon(Icons.Outlined.Close, "Schließen") } },
-                actions = {
-                    if (id != 0) {
-                        IconButton(onClick = { loeschen(anfang) }) { Icon(Icons.Outlined.DeleteOutline, "Wecker löschen") }
-                    }
-                },
-            )
+    GlasSeite(
+        oben = {
+            GlasKnopf(Icons.Outlined.Close, "Schließen", schliessen)
+            if (id != 0) GlasKnopf(Icons.Outlined.DeleteOutline, "Wecker löschen", { loeschen(anfang) })
         },
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                SchmaleSpalte(Modifier.imePadding()) {
-                    Row(
-                        Modifier.padding(horizontal = 24.dp, vertical = 12.dp).navigationBarsRand(),
-                        Arrangement.spacedBy(12.dp),
-                    ) {
-                        TextButton(
-                            onClick = { speichern(w, true) },
-                            Modifier.heightIn(min = 52.dp),
-                        ) { Text("Testen") }
-                        Button(
-                            onClick = { speichern(w.copy(aktiv = true), false) },
-                            Modifier.weight(1f).heightIn(min = 52.dp),
-                        ) { Text("Speichern") }
-                    }
-                }
+        unten = {
+            Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().glas(32.dp).padding(6.dp), Arrangement.spacedBy(6.dp)) {
+                TextButton(
+                    onClick = { speichern(w, true) },
+                    Modifier.weight(0.7f).heightIn(min = 52.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                ) { Text("Testen", style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+                Button(
+                    onClick = { speichern(w.copy(aktiv = true), false) },
+                    Modifier.weight(1f).heightIn(min = 52.dp),
+                ) { Text("Speichern", style = MaterialTheme.typography.titleMedium, maxLines = 1) }
             }
         },
+        untenHoehe = 104.dp,
     ) { rand ->
-        Column(Modifier.fillMaxSize().padding(rand).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(rand)) {
             SchmaleSpalte {
-                val zeit = uhrzeit(w.stunde, w.minute)
-                Row(
-                    Modifier.padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp))
-                        .clickable(onClickLabel = "Uhrzeit ändern") { offen = Offen.UHR }
-                        .padding(horizontal = 12.dp),
-                ) {
-                    Text(
-                        zeit.text,
-                        Modifier.alignByBaseline().semantics { contentDescription = zeit.gesprochen },
-                        style = Ziffern.copy(fontSize = 96.sp, lineHeight = 100.sp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    if (zeit.zusatz != null) {
-                        Text(zeit.zusatz, Modifier.alignByBaseline().padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall)
-                    }
-                }
+                Zeitrad(
+                    w.stunde,
+                    w.minute,
+                    DateFormat.is24HourFormat(LocalContext.current),
+                    aendern = { h, m -> w = w.copy(stunde = h, minute = m, ueberspringenBis = 0) },
+                    tippen = { offen = Offen.UHR },
+                )
                 Text(
-                    "In " + Termin.dauerText(jetzt, Termin.naechster(w, jetzt)),
-                    Modifier.padding(horizontal = 24.dp),
+                    "Klingelt in " + Termin.dauerText(jetzt, Termin.naechster(w, jetzt)),
+                    Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 18.dp),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(20.dp))
-                Wochentage(w.tage) { w = w.copy(tage = it, ueberspringenBis = 0) }
-                Text(
-                    wann(w.copy(aktiv = true), jetzt),
-                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (w.wiederholt) {
-                    val sprung = w.ueberspringenBis > jetzt
-                    val naechster = Termin.naechster(w.copy(ueberspringenBis = 0), jetzt)
-                    SchalterZeile("${tagText(naechster, jetzt)} auslassen", sprung) {
-                        w = w.copy(ueberspringenBis = if (it) naechster else 0)
+                Karte {
+                    Text(
+                        wann(w.copy(aktiv = true), jetzt),
+                        Modifier.padding(horizontal = 22.dp).padding(top = 10.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Wochentage(w.tage) { w = w.copy(tage = it, ueberspringenBis = 0) }
+                    Spacer(Modifier.height(8.dp))
+                    if (w.wiederholt) {
+                        Trenner()
+                        val sprung = w.ueberspringenBis > jetzt
+                        val naechster = Termin.naechster(w.copy(ueberspringenBis = 0), jetzt)
+                        SchalterZeile("${tagText(naechster, jetzt)} auslassen", sprung) {
+                            w = w.copy(ueberspringenBis = if (it) naechster else 0)
+                        }
                     }
                 }
 
-                Abschnitt("Ausschalten")
-                val code = daten.schluessel(w.schluesselId)
-                Zeile(
-                    code?.name ?: "Einfach wischen",
-                    text = if (code == null) "Tippen, um einen Strichcode, QR-Code oder NFC-Tag festzulegen" else code.typ,
-                    icon = when (code?.art) {
-                        SchluesselArt.CODE -> Icons.Outlined.QrCodeScanner
-                        SchluesselArt.NFC -> Icons.Outlined.Nfc
-                        null -> Icons.Outlined.Swipe
-                    },
-                    onClick = { offen = Offen.SCHLUESSEL },
-                )
-                Zeile(
-                    "Schlummern",
-                    text = schlummerText(w),
-                    icon = Icons.Outlined.Snooze,
-                    onClick = { offen = Offen.SCHLUMMERN },
-                )
-
-                Abschnitt("Beschriftung")
-                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        w.name,
-                        { w = w.copy(name = it.take(60)) },
-                        Modifier.fillMaxWidth(),
-                        label = { Text("Name") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                Spacer(Modifier.height(14.dp))
+                Karte {
+                    val code = daten.schluessel(w.schluesselId)
+                    Zeile(
+                        "Ausschalten",
+                        text = if (code == null) "Einfach wischen" else "${code.name} (${code.typ})",
+                        icon = when (code?.art) {
+                            SchluesselArt.CODE -> Icons.Outlined.QrCodeScanner
+                            SchluesselArt.NFC -> Icons.Outlined.Nfc
+                            null -> Icons.Outlined.Swipe
+                        },
+                        onClick = { offen = Offen.SCHLUESSEL },
                     )
-                    OutlinedTextField(
-                        w.aufgabe,
-                        { w = w.copy(aufgabe = it.take(300)) },
-                        Modifier.fillMaxWidth(),
-                        label = { Text("Aufgabe nach dem Aufstehen") },
-                        minLines = 2,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    )
+                    Trenner()
+                    Zeile("Schlummern", text = schlummerText(w), icon = Icons.Outlined.Snooze, onClick = { offen = Offen.SCHLUMMERN })
                 }
 
-                Abschnitt("Klang")
-                Zeile("Ton", text = w.tonName, icon = Icons.Outlined.MusicNote, onClick = { offen = Offen.TON })
-                if (w.ton != Toene.STILL) {
-                    Row(Modifier.padding(ZeilenRand), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Outlined.VolumeUp, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Slider(
-                            w.lautstaerke.toFloat(),
-                            { w = w.copy(lautstaerke = (it / 10).roundToInt() * 10) },
-                            Modifier.weight(1f).padding(horizontal = 16.dp).semantics { contentDescription = "Lautstärke" },
-                            valueRange = 10f..100f,
-                        )
-                        Text("${w.lautstaerke} %", Modifier.widthIn(min = 48.dp))
+                Spacer(Modifier.height(14.dp))
+                Karte {
+                    Eingabe("Name", w.name, einzeilig = true) { w = w.copy(name = it.take(60)) }
+                    Trenner()
+                    Eingabe("Aufgabe nach dem Aufstehen", w.aufgabe, einzeilig = false) { w = w.copy(aufgabe = it.take(300)) }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Karte {
+                    Zeile("Ton", text = w.tonName, icon = Icons.Outlined.MusicNote, onClick = { offen = Offen.TON })
+                    if (w.ton != Toene.STILL) {
+                        Trenner()
+                        Row(Modifier.padding(ZeilenRand), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.AutoMirrored.Outlined.VolumeUp, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Slider(
+                                w.lautstaerke.toFloat(),
+                                { w = w.copy(lautstaerke = (it / 10).roundToInt() * 10) },
+                                Modifier.weight(1f).padding(horizontal = 16.dp).semantics { contentDescription = "Lautstärke" },
+                                valueRange = 10f..100f,
+                            )
+                            Text("${w.lautstaerke} %", Modifier.widthIn(min = 48.dp))
+                        }
+                        Trenner()
+                        SchalterZeile("Langsam lauter werden", w.ansteigend) { w = w.copy(ansteigend = it) }
                     }
-                    SchalterZeile("Langsam lauter werden", w.ansteigend) { w = w.copy(ansteigend = it) }
+                    Trenner()
+                    SchalterZeile("Vibrieren", w.vibration || w.ton == Toene.STILL) { w = w.copy(vibration = it) }
                 }
-                SchalterZeile("Vibrieren", w.vibration || w.ton == Toene.STILL) { w = w.copy(vibration = it) }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -313,9 +280,29 @@ private fun schlummerText(w: Wecker) = when {
     else -> "${w.schlummerMinuten} Minuten, höchstens ${w.schlummerAnzahl}-mal"
 }
 
+/** Textfeld ohne Rahmen, die Karte gibt ihm die Form. */
+@Composable
+private fun Eingabe(name: String, text: String, einzeilig: Boolean, aendern: (String) -> Unit) {
+    val klar = Color.Transparent
+    TextField(
+        text,
+        aendern,
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        label = { Text(name) },
+        singleLine = einzeilig,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = klar,
+            unfocusedContainerColor = klar,
+            focusedIndicatorColor = klar,
+            unfocusedIndicatorColor = klar,
+        ),
+    )
+}
+
 @Composable
 private fun Wochentage(tage: Set<Int>, aendern: (Set<Int>) -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
     Arrangement.SpaceBetween,
 ) {
     DayOfWeek.entries.forEach { tag ->
@@ -329,8 +316,8 @@ private fun Wochentage(tage: Set<Int>, aendern: (Set<Int>) -> Unit) = Row(
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier.size(42.dp).background(
-                    if (an) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                Modifier.size(40.dp).background(
+                    if (an) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
                     CircleShape,
                 ).clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
