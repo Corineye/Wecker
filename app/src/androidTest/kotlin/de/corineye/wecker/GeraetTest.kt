@@ -1,0 +1,205 @@
+package de.corineye.wecker
+
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import de.corineye.wecker.daten.Daten
+import de.corineye.wecker.daten.Einstellungen
+import de.corineye.wecker.daten.EreignisArt
+import de.corineye.wecker.daten.SchluesselArt
+import de.corineye.wecker.daten.Speicher
+import de.corineye.wecker.daten.Wecker
+import de.corineye.wecker.klingeln.Ablauf
+import de.corineye.wecker.klingeln.KlingelActivity
+import de.corineye.wecker.klingeln.KlingelDienst
+import de.corineye.wecker.schluessel.Gelesen
+import de.corineye.wecker.schluessel.Pruefwert
+import de.corineye.wecker.system.Planer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalTime
+
+/** Lässt den Wecker auf einem echten Android klingeln, über den echten AlarmManager. */
+@RunWith(AndroidJUnit4::class)
+class GeraetTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val geraet = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private val audio = context.getSystemService(AudioManager::class.java)
+
+    @Before
+    fun vorbereiten() {
+        geraet.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        geraet.executeShellCommand("pm grant ${context.packageName} android.permission.CAMERA")
+        leeren()
+        geraet.wakeUp()
+        geraet.executeShellCommand("wm dismiss-keyguard")
+        geraet.pressHome()
+    }
+
+    @After
+    fun leeren() {
+        Speicher.aendern { Daten(einstellungen = Einstellungen()) }
+        Planer.allesPlanen(context)
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+    }
+
+    private fun warten(was: String, sekunden: Int = 15, bis: () -> Boolean) {
+        val ende = System.currentTimeMillis() + sekunden * 1000
+        while (!bis()) {
+            assertTrue("Zeit abgelaufen: $was", System.currentTimeMillis() < ende)
+            Thread.sleep(100)
+        }
+    }
+
+    /** Stellt einen Wecker auf die nächste volle Minute, die noch mindestens 8 s entfernt ist. */
+    private fun stellen(w: Wecker): Wecker {
+        val t = LocalTime.now().plusSeconds(8).plusMinutes(1)
+        val fertig = w.copy(stunde = t.hour, minute = t.minute)
+        Speicher.aendern { it.copy(wecker = it.wecker + fertig) }
+        Planer.allesPlanen(context)
+        return fertig
+    }
+
+    private fun wecktonLaeuft() =
+        audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+
+    private fun foto(name: String) {
+        geraet.executeShellCommand("mkdir -p /data/local/tmp/bilder")
+        geraet.executeShellCommand("screencap -p /data/local/tmp/bilder/$name.png")
+    }
+
+    private fun tippen(was: BySelector) {
+        repeat(3) {
+            val o = geraet.wait(Until.findObject(was), 10_000)
+            assertNotNull("Nicht gefunden: $was", o)
+            try {
+                return o.click()
+            } catch (_: StaleObjectException) {
+                // Die Seite hat sich zwischen Finden und Tippen neu aufgebaut.
+            }
+        }
+        error("Lässt sich nicht antippen: $was")
+    }
+
+    private fun sehen(text: String, sekunden: Long = 10) =
+        assertNotNull("„$text“ ist nicht zu sehen", geraet.wait(Until.findObject(By.textContains(text)), sekunden * 1000))
+
+    @Test
+    fun klingeltPuenktlichBeiDunklemBildschirm() {
+        val vorher = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        val w = stellen(Wecker(1, name = "Frühschicht", aufgabe = "Blumen gießen", lautstaerke = 100))
+        val naechster = context.getSystemService(AlarmManager::class.java).nextAlarmClock
+        assertEquals(Speicher.jetzt.geplant[1], naechster?.triggerTime)
+        geraet.sleep()
+
+        warten("Wecker klingelt", 90) { KlingelDienst.laeuft }
+        val verspaetung = System.currentTimeMillis() - naechster!!.triggerTime
+        assertTrue("Verspätung $verspaetung ms", verspaetung in 0..5000)
+        warten("Ton läuft") { wecktonLaeuft() }
+        assertEquals(audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        warten("Bildschirm geht an") { geraet.isScreenOn }
+        sehen("Frühschicht")
+        foto("test-klingelt")
+        assertFalse("Einmaliger Wecker bleibt an", Speicher.jetzt.wecker(w.id)!!.aktiv)
+
+        // Zurück und Home beenden das Klingeln nicht.
+        geraet.pressBack()
+        geraet.pressHome()
+        Thread.sleep(1000)
+        assertTrue(wecktonLaeuft())
+
+        context.startActivity(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        // Nach der Home-Taste hält Android App-Starts aus dem Hintergrund bis zu 5 Sekunden zurück.
+        warten("Klingelbildschirm ist wieder da", 15) { KlingelActivity.sichtbar.value }
+        sehen("Frühschicht")
+        val griff = geraet.wait(Until.findObject(By.desc("Ausschalten")), 5000)
+        assertNotNull(griff)
+        val b = griff.visibleBounds
+        geraet.swipe(b.left + 60, b.centerY(), b.right - 10, b.centerY(), 25)
+        sehen("Blumen gießen")
+        foto("test-aufgabe")
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+        assertFalse(wecktonLaeuft())
+        assertEquals("Lautstärke nicht zurückgestellt", vorher, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+        assertEquals(
+            listOf(EreignisArt.AUSGESCHALTET, EreignisArt.KLINGELT),
+            Speicher.jetzt.verlauf.map { it.art },
+        )
+    }
+
+    @Test
+    fun schlummernZaehltUndKlingeltWieder() {
+        val w = Wecker(2, schlummerMinuten = 1, schlummerAnzahl = 1, tage = (1..7).toSet())
+        Speicher.aendern { it.copy(wecker = listOf(w)) }
+        Ablauf.faellig(context, 2, ausSchlummer = false)
+        warten("klingelt") { wecktonLaeuft() }
+        assertTrue(Ablauf.darfSchlummern(Speicher.jetzt, Speicher.jetzt.klingelt.first()))
+        Ablauf.schlummern(context, 2)
+        warten("still") { !wecktonLaeuft() }
+        assertTrue("Wiederholter Wecker muss an bleiben", Speicher.jetzt.wecker(2)!!.aktiv)
+        warten("klingelt nach dem Schlummern", 90) { wecktonLaeuft() }
+        assertFalse("Nur einmal erlaubt", Ablauf.darfSchlummern(Speicher.jetzt, Speicher.jetzt.klingelt.first()))
+        Ablauf.ausschalten(context, 2)
+        warten("aus") { !wecktonLaeuft() }
+        assertTrue(Speicher.jetzt.schlummert.isEmpty())
+    }
+
+    @Test
+    fun codeWeckerNurMitCodeOderNotausgang() {
+        val s = Pruefwert.anlegen("Zahnpasta im Bad", Gelesen(SchluesselArt.CODE, "4006381333931", "Strichcode"))
+        Speicher.aendern { it.copy(schluessel = listOf(s), wecker = listOf(Wecker(3, schluesselId = s.id, schlummerMinuten = 0))) }
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        Thread.sleep(1500)
+        Ablauf.faellig(context, 3, ausSchlummer = false)
+        // Derselbe Name steht auch in der Liste dahinter, deshalb erst auf den Klingelbildschirm warten.
+        warten("Klingelbildschirm ist da") { KlingelActivity.sichtbar.value }
+        tippen(By.text("Zahnpasta im Bad"))
+        sehen("scannen")
+        Thread.sleep(6000)
+        foto("test-scannen")
+        assertTrue(wecktonLaeuft())
+        tippen(By.text("Code nicht zur Hand?"))
+        repeat(6) {
+            val aufgabe = geraet.wait(Until.findObject(By.textContains(" + ")), 5000).text
+            if (it == 0) foto("test-notausgang")
+            val summe = aufgabe.split(" + ").sumOf(String::toInt)
+            geraet.findObject(By.clazz("android.widget.EditText")).text = "$summe"
+            tippen(By.text("Prüfen").enabled(true))
+            Thread.sleep(400)
+        }
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+        assertTrue(Speicher.jetzt.klingelt.isEmpty())
+    }
+
+    @Test
+    fun zweiWeckerNacheinander() {
+        Speicher.aendern { it.copy(wecker = listOf(Wecker(4, ton = "content://gibt/es/nicht"), Wecker(5, vibration = false))) }
+        Ablauf.faellig(context, 4, ausSchlummer = false)
+        // Der fehlende Ton wird durch einen eingebauten ersetzt.
+        warten("Ersatzton") { wecktonLaeuft() }
+        Ablauf.faellig(context, 5, ausSchlummer = false)
+        Ablauf.ausschalten(context, 4)
+        Thread.sleep(1000)
+        assertEquals(5, Speicher.jetzt.klingelt.single().weckerId)
+        assertTrue(wecktonLaeuft())
+        Ablauf.ausschalten(context, 5)
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+    }
+}
