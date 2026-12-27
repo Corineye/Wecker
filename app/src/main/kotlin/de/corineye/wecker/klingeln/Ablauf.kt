@@ -75,7 +75,7 @@ object Ablauf {
         val w = d.wecker(id) ?: return
         if (frage.bis == null) {
             Speicher.aendern { it.copy(wachFragen = it.wachFragen - frage + frage.copy(bis = jetzt + WACH_FRIST_MS)) }
-        } else {
+        } else if (frage.bis <= jetzt + 1000) {
             Speicher.aendern {
                 it.copy(
                     wachFragen = it.wachFragen - frage,

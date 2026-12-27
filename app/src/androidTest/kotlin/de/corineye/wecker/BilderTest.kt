@@ -27,6 +27,7 @@ import de.corineye.wecker.daten.Symbol
 import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.klingeln.Ablauf
+import de.corineye.wecker.klingeln.KlingelActivity
 import de.corineye.wecker.klingeln.KlingelDienst
 import de.corineye.wecker.klingeln.titel
 import de.corineye.wecker.schluessel.Gelesen
@@ -117,6 +118,7 @@ class BilderTest {
     private fun aufgabenBilder() = Huerde.entries.filter { it != Huerde.KEINE }.forEach { h ->
         Speicher.aendern { d -> d.copy(wecker = d.wecker.filter { it.id != 9 } + Wecker(9, name = "Test", huerde = h)) }
         Ablauf.probe(context, 9)
+        context.startActivity(Intent(context, KlingelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         tippen(By.text(h.titel))
         Thread.sleep(700)
         foto("aufgabe-${h.name.lowercase()}")

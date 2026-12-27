@@ -35,7 +35,6 @@ object Planer {
     fun allesPlanen(context: Context, jetzt: Long = System.currentTimeMillis()) {
         verpassteBehandeln(context, jetzt)
         val vorher = Speicher.jetzt.geplant.keys
-        val fragenVorher = Speicher.jetzt.wachFragen
         val nachher = Speicher.aendern { d ->
             d.copy(
                 geplant = d.wecker.filter(d::istAn).mapNotNull { w ->
@@ -52,8 +51,9 @@ object Planer {
         (vorher - nachher.geplant.keys).forEach { abmelden(context, it) }
         nachher.geplant.forEach { (id, zeit) -> if (zeit > jetzt) anmelden(context, id, zeit) }
         nachher.schlummert.forEach { anmelden(context, it.weckerId, maxOf(it.bis, jetzt + 1000), Anlass.SCHLUMMERN) }
-        fragenVorher.filter { alt -> nachher.wachFragen.none { it.weckerId == alt.weckerId } }
-            .forEach { abmelden(context, it.weckerId, Anlass.WACH) }
+        // Beantwortete Fragen abmelden, sonst zeigt Android weiter einen Wecker in der Statusleiste.
+        nachher.wecker.filter { w -> nachher.wachFragen.none { it.weckerId == w.id } }
+            .forEach { abmelden(context, it.id, Anlass.WACH) }
         nachher.wachFragen.forEach { anmelden(context, it.weckerId, maxOf(it.bis ?: it.fragtUm, jetzt + 1000), Anlass.WACH) }
         Meldungen.schlummerAnzeigen(context, nachher)
         Meldungen.wachFrageAnzeigen(context, nachher)
@@ -64,6 +64,7 @@ object Planer {
     fun neuPlanen(context: Context, id: Int) {
         Speicher.aendern { it.copy(geplant = it.geplant - id) }
         abmelden(context, id)
+        abmelden(context, id, Anlass.WACH)
         allesPlanen(context)
     }
 

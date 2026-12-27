@@ -59,7 +59,13 @@ class GeraetTest {
 
     @After
     fun leeren() {
+        val alt = Speicher.jetzt
         Speicher.aendern { Daten(einstellungen = Einstellungen()) }
+        // Auch bei Android nichts zurücklassen, wenn ein Test mittendrin gescheitert ist.
+        alt.wecker.forEach {
+            Planer.neuPlanen(context, it.id)
+            Planer.schlummerAbmelden(context, it.id)
+        }
         Planer.allesPlanen(context)
         warten("Dienst endet") { !KlingelDienst.laeuft }
     }
@@ -194,6 +200,10 @@ class GeraetTest {
         assertTrue(Speicher.jetzt.klingelt.isEmpty())
     }
 
+    /** Bei benutztem Handy zeigt Android nur eine Mitteilung. Das hier entspricht dem Antippen. */
+    private fun klingelbildschirm() =
+        context.startActivity(Intent(context, KlingelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
     /** Löst angezeigte Plus-Aufgaben. */
     private fun rechnen(anzahl: Int) = repeat(anzahl) {
         val aufgabe = geraet.wait(Until.findObject(By.textContains(" + ")), 5000).text
@@ -221,6 +231,7 @@ class GeraetTest {
         Speicher.aendern { it.copy(wecker = listOf(w)) }
         Ablauf.faellig(context, 6, ausSchlummer = false)
         assertFalse("Die Mitteilung darf die Aufgabe nicht umgehen", Ablauf.frei(w))
+        klingelbildschirm()
         warten("Klingelbildschirm ist da") { KlingelActivity.sichtbar.value }
         tippen(By.text("Rechnen"))
         assertTrue(wecktonLaeuft())
@@ -240,6 +251,8 @@ class GeraetTest {
         wischen("Ich bin wach")
         warten("beantwortet") { Speicher.jetzt.wachFragen.isEmpty() }
         assertFalse(KlingelDienst.laeuft)
+        // Android zeigt sonst weiter ein Weckersymbol für die abgelaufene Frage.
+        assertEquals(Speicher.jetzt.geplant[6], context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime)
         assertEquals(EreignisArt.WACH, Speicher.jetzt.verlauf.first().art)
     }
 
@@ -254,7 +267,8 @@ class GeraetTest {
         warten("gefragt", 30) { Speicher.jetzt.wachFragen.single().bis != null }
         Speicher.aendern { d -> d.copy(wachFragen = d.wachFragen.map { it.copy(bis = System.currentTimeMillis() + 3000) }) }
         Planer.allesPlanen(context)
-        warten("klingelt wieder", 30) { wecktonLaeuft() }
+        warten("klingelt wieder", 30) { Speicher.jetzt.klingelt.isNotEmpty() && KlingelDienst.laeuft }
+        warten("Weckton", 30) { wecktonLaeuft() }
         val k = Speicher.jetzt.klingelt.single()
         assertTrue(k.nachfrage)
         assertFalse("Jetzt kein Schlummern mehr", Ablauf.darfSchlummern(Speicher.jetzt, k))
