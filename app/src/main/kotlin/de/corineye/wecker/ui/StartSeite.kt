@@ -425,6 +425,7 @@ fun tagText(zeit: Long, jetzt: Long): String {
     return when (ChronoUnit.DAYS.between(Instant.ofEpochMilli(jetzt).atZone(zone).toLocalDate(), tag)) {
         0L -> "Heute"
         1L -> "Morgen"
-        else -> tag.format(DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN))
+        in 2L..6L -> tag.format(DateTimeFormatter.ofPattern("EEEE", Locale.GERMAN))
+        else -> tag.format(DateTimeFormatter.ofPattern("EE d. MMMM", Locale.GERMAN))
     }
 }

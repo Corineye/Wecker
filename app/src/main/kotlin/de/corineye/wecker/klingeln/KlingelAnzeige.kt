@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AlarmOff
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -61,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -364,7 +366,7 @@ private fun Knoepfe(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, aus
 
 /** Schieberegler zum Ausschalten, damit ein verschlafener Griff aufs Handy nicht reicht. */
 @Composable
-private fun Wischen(text: String, geschafft: () -> Unit) {
+private fun Wischen(text: String, geschafft: () -> Unit, bild: ImageVector = Icons.Outlined.AlarmOff) {
     val farben = MaterialTheme.colorScheme
     val griff = 60.dp
     val rand = 6.dp
@@ -417,7 +419,7 @@ private fun Wischen(text: String, geschafft: () -> Unit) {
                 .size(griff)
                 .background(farben.primary, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Outlined.AlarmOff, null, tint = farben.onPrimary) }
+        ) { Icon(bild, null, tint = farben.onPrimary) }
     }
 }
 
@@ -527,7 +529,7 @@ private fun BistDuWach(frage: WachFrage, wach: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                Wischen("Ich bin wach", wach)
+                Wischen("Ich bin wach", wach, Icons.Outlined.WbSunny)
             }
         }
     }

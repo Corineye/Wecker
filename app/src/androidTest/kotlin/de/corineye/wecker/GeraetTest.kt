@@ -59,14 +59,12 @@ class GeraetTest {
 
     @After
     fun leeren() {
-        val alt = Speicher.jetzt
         Speicher.aendern { Daten(einstellungen = Einstellungen()) }
-        // Auch bei Android nichts zurücklassen, wenn ein Test mittendrin gescheitert ist.
-        alt.wecker.forEach {
-            Planer.neuPlanen(context, it.id)
-            Planer.schlummerAbmelden(context, it.id)
+        // Auch bei Android nichts zurücklassen, weder vom Bildertest noch von einem gescheiterten Test.
+        (1..20).forEach {
+            Planer.neuPlanen(context, it)
+            Planer.schlummerAbmelden(context, it)
         }
-        Planer.allesPlanen(context)
         warten("Dienst endet") { !KlingelDienst.laeuft }
     }
 
@@ -252,7 +250,9 @@ class GeraetTest {
         warten("beantwortet") { Speicher.jetzt.wachFragen.isEmpty() }
         assertFalse(KlingelDienst.laeuft)
         // Android zeigt sonst weiter ein Weckersymbol für die abgelaufene Frage.
-        assertEquals(Speicher.jetzt.geplant[6], context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime)
+        warten("Frage abgemeldet") {
+            context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime == Speicher.jetzt.geplant[6]
+        }
         assertEquals(EreignisArt.WACH, Speicher.jetzt.verlauf.first().art)
     }
 

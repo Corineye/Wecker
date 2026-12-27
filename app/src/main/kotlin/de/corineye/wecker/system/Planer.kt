@@ -32,6 +32,11 @@ object Planer {
 
     private enum class Anlass { TERMIN, SCHLUMMERN, WACH }
 
+    /**
+     * Immer nur ein Durchgang zur selben Zeit: Der Schichtplan kommt aus einem eigenen Thread und
+     * könnte sonst einen gerade geänderten Wecker mit der alten Uhrzeit wieder anmelden.
+     */
+    @Synchronized
     fun allesPlanen(context: Context, jetzt: Long = System.currentTimeMillis()) {
         verpassteBehandeln(context, jetzt)
         val vorher = Speicher.jetzt.geplant.keys
@@ -61,6 +66,7 @@ object Planer {
     }
 
     /** Nach Änderungen an einem Wecker: alten Termin vergessen und neu planen. */
+    @Synchronized
     fun neuPlanen(context: Context, id: Int) {
         Speicher.aendern { it.copy(geplant = it.geplant - id) }
         abmelden(context, id)

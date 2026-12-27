@@ -124,6 +124,8 @@ class BilderTest {
         foto("aufgabe-${h.name.lowercase()}")
         Ablauf.ausschalten(context, 9)
         while (KlingelDienst.laeuft) Thread.sleep(100)
+        while (KlingelActivity.sichtbar.value) Thread.sleep(100)
+        Thread.sleep(700)
         Speicher.aendern { d -> d.copy(wecker = d.wecker.filter { it.id != 9 }) }
     }
 
