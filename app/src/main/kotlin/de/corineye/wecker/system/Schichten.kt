@@ -40,7 +40,10 @@ object Schichten {
         // Vor dem ersten Entsperren ist der Plan der Kalender-App noch verschlüsselt.
         if (!context.getSystemService(UserManager::class.java).isUserUnlocked || !kalenderDa(context)) return false
         val plan = try {
-            context.contentResolver.call(ADRESSE, "lesen", null, null)?.getString("plan")?.let(::lesen)
+            // Ausdrücklich „unstable“: Bei einer festen Verbindung beendet Android den Wecker mit,
+            // wenn die Kalender-App gerade abstürzt oder aktualisiert wird, sogar während er klingelt.
+            context.contentResolver.acquireUnstableContentProviderClient(ADRESSE)?.use { it.call("lesen", null, null) }
+                ?.getString("plan")?.let(::lesen)
         } catch (e: Exception) {
             Log.w("Wecker", "Schichtplan nicht lesbar", e)
             null

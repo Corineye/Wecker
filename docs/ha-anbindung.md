@@ -6,7 +6,7 @@ Prüfung auf GitHub schlägt fehl, falls eine Bibliothek sie einschleppt.
 ## Was es schon gibt
 
 `Ereignisse` (`ereignisse/Ereignisse.kt`) meldet an alle angemeldeten Empfänger: `KLINGELT`, `SCHLUMMERT`,
-`AUSGESCHALTET`, `VERPASST`. Der Verlauf in der App nutzt genau diesen Anschluss. Eine Anbindung ist ein weiterer
+`AUSGESCHALTET`, `VERPASST`, `WACH` (Nachfrage bestätigt), `KEINE_ANTWORT` (klingelt deshalb wieder). Der Verlauf in der App nutzt genau diesen Anschluss. Eine Anbindung ist ein weiterer
 `EreignisEmpfaenger`, der in `WeckerApp` angemeldet wird. Fehler darin halten den Wecker nicht auf.
 
 ## Regeln für den Einbau
