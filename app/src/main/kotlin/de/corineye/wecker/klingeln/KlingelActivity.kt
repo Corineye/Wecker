@@ -44,8 +44,12 @@ class KlingelActivity : ComponentActivity() {
                     },
                     wach = { id -> Ablauf.wach(this, id) },
                     entsperren = ::entsperren,
-                    // Ist inzwischen der nächste Wecker losgegangen, bleibt der Bildschirm offen.
-                    schliessen = { if (Speicher.jetzt.klingelt.isEmpty()) finish() },
+                    // Direkt nach dem Öffnen kann die Anzeige noch den alten Stand haben. Klingelt es oder steht
+                    // eine Frage an, darf sie sich deshalb nicht selbst schließen.
+                    schliessen = {
+                        val d = Speicher.jetzt
+                        if (d.klingelt.isEmpty() && d.wachFragen.none { it.bis != null }) finish()
+                    },
                 )
             }
         }

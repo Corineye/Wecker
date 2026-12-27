@@ -137,7 +137,7 @@ class BilderTest {
         val faelle = listOf(
             Triple(d, 270, 74),
             Triple(d.auslassen(w.id, zeit, jetzt), 270, 74),
-            Triple(d, 180, 60),
+            Triple(d.auslassen(w.id, zeit, jetzt), 180, 70),
             Triple(d, 330, 150),
             Triple(Daten(), 270, 74),
         )

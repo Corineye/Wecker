@@ -56,16 +56,12 @@ class NaechsterWidget : AppWidgetProvider() {
                 val (w, zeit) = naechster
                 // Der Wochentag stimmt auch dann noch, wenn das Widget über Mitternacht stehen bleibt.
                 val tag = Instant.ofEpochMilli(zeit).atZone(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("EEEE, d. MMM", Locale.GERMAN))
-                v.setTextViewText(R.id.widget_oben, tag)
+                    .format(DateTimeFormatter.ofPattern("EE d. MMM", Locale.GERMAN))
+                v.setTextViewText(R.id.widget_oben, listOf(tag, w.name).filter { it.isNotBlank() }.joinToString(" · "))
                 v.setTextViewText(R.id.widget_zeit, Meldungen.uhrzeit(context, zeit))
                 v.setOnClickPendingIntent(R.id.widget_taste, taste(context, WidgetTaste.AUSLASSEN, w.id, zeit))
             }
-            val unten = if (ausgelassen != null) {
-                "${Meldungen.uhrzeit(context, ausgelassen.zeit)} fällt aus"
-            } else {
-                naechster?.first?.name.orEmpty()
-            }
+            val unten = ausgelassen?.let { "${Meldungen.uhrzeit(context, it.zeit)} fällt aus" }.orEmpty()
             v.setTextViewText(R.id.widget_unten, unten)
             v.setViewVisibility(R.id.widget_unten, if (unten.isEmpty()) View.GONE else View.VISIBLE)
             v.setTextViewText(R.id.widget_taste, if (ausgelassen != null) "Doch\nwecken" else "Einmal\nauslassen")

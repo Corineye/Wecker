@@ -22,7 +22,7 @@
         android:orientation="vertical">
 
         <TextView
-            android:text="Montag, 28. Dez."
+            android:text="Mo 28. Dez. · Frühschicht"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -43,15 +43,6 @@
             android:includeFontPadding="false"
             android:maxLines="1"
             android:textColor="@color/widget_text" />
-
-        <TextView
-            android:text="Frühschicht"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/widget_leise"
-            android:textSize="13dp" />
     </LinearLayout>
 
     <TextView
