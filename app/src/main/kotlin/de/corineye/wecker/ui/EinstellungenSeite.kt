@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -81,6 +82,15 @@ fun EinstellungenListe(daten: Daten, rand: PaddingValues, seite: (String) -> Uni
             Spacer(Modifier.height(14.dp))
             Karte {
                 Zeile(
+                    "Schichtwecker",
+                    text = "Weckt nach dem Schichtplan aus der Kalender-App",
+                    icon = Icons.Outlined.EventRepeat,
+                    onClick = { seite("schichten") },
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Karte {
+                Zeile(
                     "Zuverlässigkeit prüfen",
                     text = "Ob dein Handy den Wecker klingeln lässt",
                     icon = Icons.Outlined.VerifiedUser,
@@ -101,7 +111,7 @@ fun EinstellungenListe(daten: Daten, rand: PaddingValues, seite: (String) -> Uni
 
 /** Auswahl mit gleitender Markierung. */
 @Composable
-private fun Umschalter(namen: List<String>, gewaehlt: Int, waehlen: (Int) -> Unit) {
+fun Umschalter(namen: List<String>, gewaehlt: Int, waehlen: (Int) -> Unit) {
     val lage by federn(gewaehlt.toFloat())
     val s = MaterialTheme.colorScheme
     Row(
@@ -195,6 +205,8 @@ fun VerlaufSeite(daten: Daten, zurueck: () -> Unit) {
                             EreignisArt.SCHLUMMERT -> "Geschlummert"
                             EreignisArt.AUSGESCHALTET -> "Ausgeschaltet"
                             EreignisArt.VERPASST -> "Verpasst"
+                            EreignisArt.WACH -> "Wach bestätigt"
+                            EreignisArt.KEINE_ANTWORT -> "Keine Antwort, noch mal geklingelt"
                         },
                         text = v.wecker.ifBlank { null },
                         rechts = { Text(Meldungen.uhrzeit(context, v.zeit), style = MaterialTheme.typography.bodyLarge) },

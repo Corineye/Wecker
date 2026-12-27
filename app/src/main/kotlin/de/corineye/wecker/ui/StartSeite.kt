@@ -86,9 +86,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import de.corineye.wecker.daten.Daten
+import de.corineye.wecker.daten.Gruppe
+import de.corineye.wecker.daten.Huerde
+import de.corineye.wecker.daten.Schichtplan
 import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
+import de.corineye.wecker.klingeln.Ablauf
+import de.corineye.wecker.klingeln.bild
+import de.corineye.wecker.klingeln.titel
 import de.corineye.wecker.system.Bereitschaft
 import de.corineye.wecker.system.Meldungen
 import java.time.Instant
@@ -111,6 +117,7 @@ fun HauptSeite(
     neu: () -> Unit,
     oeffnen: (Wecker) -> Unit,
     schalten: (Wecker, Boolean) -> Unit,
+    gruppeSchalten: (Gruppe, Boolean) -> Unit,
     seite: (String) -> Unit,
 ) {
     var reiter by rememberSaveable { mutableStateOf(Reiter.WECKER) }
@@ -143,7 +150,7 @@ fun HauptSeite(
     ) { rand ->
         Crossfade(reiter, animationSpec = tween(180), label = "Reiter") {
             when (it) {
-                Reiter.WECKER -> WeckerListe(daten, rand, oeffnen, schalten) { seite("zuverlaessig") }
+                Reiter.WECKER -> WeckerListe(daten, rand, oeffnen, schalten, gruppeSchalten) { seite("zuverlaessig") }
                 Reiter.CODES -> SchluesselListe(daten, rand) { art -> seite("neu/${art.name}") }
                 Reiter.EINSTELLUNGEN -> EinstellungenListe(daten, rand, seite)
             }
@@ -199,8 +206,11 @@ private fun WeckerListe(
     rand: PaddingValues,
     oeffnen: (Wecker) -> Unit,
     schalten: (Wecker, Boolean) -> Unit,
+    gruppeSchalten: (Gruppe, Boolean) -> Unit,
     pruefen: () -> Unit,
 ) {
+    var gruppeOffen by rememberSaveable { mutableStateOf<String?>(null) }
+    daten.gruppe(gruppeOffen)?.let { g -> GruppeBearbeiten(g) { gruppeOffen = null } }
     val context = LocalContext.current
     val jetzt = maxOf(jetztMinute(), remember(daten) { System.currentTimeMillis() })
     var probleme by remember { mutableStateOf(0) }
@@ -238,8 +248,18 @@ private fun WeckerListe(
             if (probleme > 0) {
                 item(span = { GridItemSpan(maxLineSpan) }) { Warnung(probleme, pruefen) }
             }
-            items(daten.wecker.sortedBy { it.minuteDesTages }, key = { it.id }) { w ->
+            val sortiert = daten.wecker.sortedBy { it.minuteDesTages }
+            fun karten(liste: List<Wecker>) = items(liste, key = { it.id }) { w ->
                 WeckerKarte(w, daten, jetzt, Modifier.animateItem(), { oeffnen(w) }, { schalten(w, it) })
+            }
+            karten(sortiert.filter { daten.gruppe(it.gruppeId) == null })
+            daten.gruppen.forEach { g ->
+                val darin = sortiert.filter { it.gruppeId == g.id }
+                if (darin.isEmpty()) return@forEach
+                item("gruppe-${g.id}", span = { GridItemSpan(maxLineSpan) }) {
+                    GruppenKopf(g, darin.size, daten.gruppeAn(g.id), Modifier.animateItem(), { gruppeOffen = g.id }) { gruppeSchalten(g, it) }
+                }
+                karten(darin)
             }
         }
     }
@@ -313,7 +333,8 @@ private fun WeckerKarte(
     val zeit = uhrzeit(w.stunde, w.minute)
     val pause = daten.schlummert.firstOrNull { it.weckerId == w.id }
     val code = daten.schluessel(w.schluesselId)
-    val wach = w.aktiv || pause != null
+    val an = daten.istAn(w)
+    val wach = an || pause != null
     val farbe = if (wach) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier.fillMaxWidth().clip(KartenForm).background(kartenFarbe())
@@ -342,20 +363,24 @@ private fun WeckerKarte(
                 }
             }
             Text(
-                if (pause != null) "Schlummert bis ${Meldungen.uhrzeit(LocalContext.current, pause.bis)}. Tippen zum Ausschalten." else wann(w, jetzt),
+                if (pause != null) "Schlummert bis ${Meldungen.uhrzeit(LocalContext.current, pause.bis)}. Tippen zum Ausschalten." else wann(w, jetzt, daten.schichtplan, an),
                 style = MaterialTheme.typography.bodyLarge,
                 color = farbe,
             )
-            if (code != null) {
+            if (!Ablauf.frei(w)) {
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        if (code.art == SchluesselArt.NFC) Icons.Outlined.Nfc else Icons.Outlined.QrCodeScanner,
+                        when (code?.art) {
+                            SchluesselArt.NFC -> Icons.Outlined.Nfc
+                            SchluesselArt.CODE -> Icons.Outlined.QrCodeScanner
+                            null -> w.huerde.bild
+                        },
                         "Ausschalten mit",
                         Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(6.dp))
-                    Nebenzeile(code.name)
+                    Nebenzeile(listOfNotNull(code?.name, w.huerde.titel.takeIf { w.huerde != Huerde.KEINE }).joinToString(", "))
                 }
             }
         }
@@ -363,10 +388,10 @@ private fun WeckerKarte(
             // Großzügige Fläche rund um den Schalter, damit man nicht versehentlich den Wecker öffnet.
             Box(
                 Modifier.clip(CircleShape)
-                    .toggleable(w.aktiv, role = Role.Switch, onValueChange = schalten)
+                    .toggleable(an, role = Role.Switch, onValueChange = schalten)
                     .semantics { contentDescription = "Wecker ${zeit.gesprochen}" }
                     .padding(horizontal = 18.dp, vertical = 16.dp),
-            ) { SchalterBild(w.aktiv) }
+            ) { SchalterBild(an) }
         } else {
             Spacer(Modifier.width(22.dp))
         }
@@ -382,10 +407,16 @@ private fun Nebenzeile(text: String) = Text(
     overflow = TextOverflow.Ellipsis,
 )
 
-fun wann(w: Wecker, jetzt: Long): String {
-    if (!w.wiederholt) return if (w.aktiv) tagText(Termin.naechster(w, jetzt), jetzt) else "Einmalig"
+fun wann(w: Wecker, jetzt: Long, plan: Schichtplan, an: Boolean): String {
+    val naechster = Termin.naechster(w, jetzt, plan)
+    if (w.schichtId != null) {
+        val art = plan.art(w.schichtId)?.name ?: return "Schichtart gibt es nicht mehr"
+        val wann = if (Termin.amVortag(w, plan)) "Am Vorabend von $art" else "Bei $art"
+        return if (!an) wann else if (naechster == null) "$wann, zurzeit nicht im Plan" else "$wann, ${tagText(naechster, jetzt)}"
+    }
+    if (!w.wiederholt) return if (an) tagText(naechster!!, jetzt) else "Einmalig"
     val tage = Termin.tageKurz(w.tage)
-    return if (w.aktiv && w.ueberspringenBis > jetzt) "$tage, wieder ab ${tagText(Termin.naechster(w, jetzt), jetzt)}" else tage
+    return if (an && w.ueberspringenBis > jetzt) "$tage, wieder ab ${tagText(naechster!!, jetzt)}" else tage
 }
 
 fun tagText(zeit: Long, jetzt: Long): String {

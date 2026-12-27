@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
@@ -26,6 +28,8 @@ object Meldungen {
     const val KANAL_KLINGELN = "klingeln"
     private const val KANAL_INFO = "info"
     private const val SCHLUMMERN_ID = 2
+    private const val KANAL_WACH = "wach"
+    private const val WACH_ID = 3
     private const val VERPASST_AB = 10_000
 
     fun kanaeleAnlegen(context: Context) {
@@ -37,6 +41,19 @@ object Meldungen {
                 setSound(null, null)
                 enableVibration(false)
                 setBypassDnd(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+        )
+        m.createNotificationChannel(
+            NotificationChannel(KANAL_WACH, "Bist du wach?", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Fragt nach dem Ausschalten nach, wenn der Wecker das soll."
+                // Zählt als Wecker und ist deshalb auch bei „Bitte nicht stören“ zu hören.
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                )
+                enableVibration(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
@@ -61,7 +78,7 @@ object Meldungen {
         val b = NotificationCompat.Builder(context, if (leise) KANAL_INFO else KANAL_KLINGELN)
             .setSmallIcon(R.drawable.ic_wecker)
             .setContentTitle(w?.name?.ifBlank { null } ?: "Wecker")
-            .setContentText(if (code != null) "Ausschalten mit: ${code.name}" else "Der Wecker klingelt")
+            .setContentText(if (code != null) "Ausschalten mit: ${code.name}" else if (k?.nachfrage == true) "Du hast nicht geantwortet" else "Der Wecker klingelt")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(if (leise) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -74,10 +91,10 @@ object Meldungen {
             if (Ablauf.darfSchlummern(d, k)) {
                 b.addAction(0, "Schlummern", aktion(context, WeckerEmpfaenger.SCHLUMMERN, w.id))
             }
-            if (w.schluesselId == null) {
+            if (Ablauf.frei(w)) {
                 b.addAction(0, "Ausschalten", aktion(context, WeckerEmpfaenger.AUSSCHALTEN, w.id))
             } else {
-                b.addAction(0, "Code scannen", oeffnen)
+                b.addAction(0, if (w.schluesselId != null) "Code scannen" else "Aufgabe lösen", oeffnen)
             }
         }
         return b.build()
@@ -108,6 +125,38 @@ object Meldungen {
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     ),
                 )
+                .build(),
+        )
+    }
+
+    fun wachFrageAnzeigen(context: Context, d: Daten) {
+        val frage = d.wachFragen.filter { it.bis != null }.minByOrNull { it.bis!! }
+        if (frage == null) {
+            NotificationManagerCompat.from(context).cancel(WACH_ID)
+            return
+        }
+        val oeffnen = PendingIntent.getActivity(
+            context,
+            3,
+            Intent(context, KlingelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        zeigen(
+            context,
+            WACH_ID,
+            NotificationCompat.Builder(context, KANAL_WACH)
+                .setSmallIcon(R.drawable.ic_wecker)
+                .setContentTitle("Bist du wach?")
+                .setContentText("Ohne Antwort klingelt es um ${uhrzeit(context, frage.bis!!)} wieder")
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setLocalOnly(true)
+                .setContentIntent(oeffnen)
+                .setFullScreenIntent(oeffnen, true)
+                .addAction(0, "Ich bin wach", aktion(context, WeckerEmpfaenger.WACH, frage.weckerId))
                 .build(),
         )
     }

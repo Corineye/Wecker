@@ -42,6 +42,7 @@ class KlingelActivity : ComponentActivity() {
                         fertig = id
                         Ablauf.ausschalten(this, id)
                     },
+                    wach = { id -> Ablauf.wach(this, id) },
                     entsperren = ::entsperren,
                     schliessen = ::finish,
                 )

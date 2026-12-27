@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Wecker</string>
+    <string name="widget_name">Nächster Wecker</string>
+    <string name="widget_beschreibung">Zeigt, wann es als Nächstes klingelt, und lässt den Wecker auf Wunsch einmal aus.</string>
 </resources>

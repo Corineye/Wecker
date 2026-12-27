@@ -23,6 +23,11 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
+    <!-- Nur um den Schichtplan aus Corins Kalender-App auf demselben Handy zu lesen. -->
+    <queries>
+        <provider android:authorities="de.corin.kalender.schichten" />
+    </queries>
+
     <application
         android:name=".WeckerApp"
         android:allowBackup="false"
@@ -95,8 +100,25 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="de.corin.kalender.SCHICHTEN_GEAENDERT" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".widget.NaechsterWidget"
+            android:directBootAware="false"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_naechster" />
+        </receiver>
+        <receiver
+            android:name=".widget.WidgetTaste"
+            android:exported="false" />
     </application>
 </manifest>

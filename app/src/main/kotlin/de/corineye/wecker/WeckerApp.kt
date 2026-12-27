@@ -8,6 +8,7 @@ import de.corineye.wecker.daten.Speicher
 import de.corineye.wecker.ereignisse.Ereignisse
 import de.corineye.wecker.ereignisse.VerlaufEmpfaenger
 import de.corineye.wecker.system.Meldungen
+import de.corineye.wecker.system.Schichten
 
 class WeckerApp : Application(), CameraXConfig.Provider {
     override fun onCreate() {
@@ -15,6 +16,8 @@ class WeckerApp : Application(), CameraXConfig.Provider {
         Speicher.starten(this)
         Meldungen.kanaeleAnlegen(this)
         Ereignisse.anmelden(VerlaufEmpfaenger)
+        // Falls die Kalender-App eine Änderung nicht melden konnte, wird der Plan bei jedem Start geholt.
+        Schichten.holenDanach(this)
         // Hier meldet sich später die Home-Assistant-Anbindung an, siehe docs/ha-anbindung.md.
     }
 

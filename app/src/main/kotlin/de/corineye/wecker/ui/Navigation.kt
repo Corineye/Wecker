@@ -53,9 +53,12 @@ fun WeckerNavigation(daten: Daten, neuerWecker: Boolean, neuerWeckerGeoeffnet: (
         }
     }
 
-    fun klingeltIn(w: Wecker) {
+    fun klingeltIn(id: Int) {
+        val d = Speicher.jetzt
+        val w = d.wecker(id) ?: return
         val jetzt = System.currentTimeMillis()
-        melden("Klingelt in ${Termin.dauerText(jetzt, Termin.naechster(w, jetzt))}")
+        val zeit = Termin.naechster(w, jetzt, d.schichtplan)
+        melden(if (zeit == null) "Klingelt, sobald die Schicht im Plan steht" else "Klingelt in ${Termin.dauerText(jetzt, zeit)}")
     }
 
     LaunchedEffect(neuerWecker) {
@@ -88,31 +91,62 @@ fun WeckerNavigation(daten: Daten, neuerWecker: Boolean, neuerWeckerGeoeffnet: (
                     }
                 },
                 schalten = { w, an ->
-                    val neu = w.copy(aktiv = an, ueberspringenBis = 0)
-                    Speicher.aendern { d -> d.mitWecker(w.id) { neu } }
+                    Speicher.aendern { it.geschaltet(w.id, an) }
                     Planer.neuPlanen(context, w.id)
-                    if (an) klingeltIn(neu)
+                    if (an) klingeltIn(w.id)
+                },
+                gruppeSchalten = { g, an ->
+                    Speicher.aendern { it.gruppeGeschaltet(g.id, an) }
+                    Planer.allesPlanen(context)
+                    val anzahl = Speicher.jetzt.let { d -> d.wecker.count { it.gruppeId == g.id && d.istAn(it) } }
+                    melden(
+                        when {
+                            !an -> "${g.name}: alle Wecker aus"
+                            anzahl == 1 -> "${g.name}: 1 Wecker an"
+                            else -> "${g.name}: $anzahl Wecker an"
+                        },
+                    )
                 },
                 seite = { nav.zu(it) },
             )
         }
-        composable("bearbeiten/{id}", listOf(navArgument("id") { type = NavType.IntType })) { eintrag ->
+        composable(
+            "bearbeiten/{id}?schicht={schicht}",
+            listOf(
+                navArgument("id") { type = NavType.IntType },
+                navArgument("schicht") {
+                    type = NavType.StringType
+                    nullable = true
+                },
+            ),
+        ) { eintrag ->
             val id = eintrag.arguments?.getInt("id") ?: 0
             BearbeitenSeite(
                 daten,
                 id,
+                schicht = eintrag.arguments?.getString("schicht"),
                 zurueck = { nav.zurueck() },
                 speichern = { w, probe ->
                     val d = Speicher.aendern { d ->
                         if (w.id == 0) d.copy(wecker = d.wecker + w.copy(id = d.naechsteId())) else d.mitWecker(w.id) { w }
                     }
                     val gespeichert = if (w.id == 0) d.wecker.last() else w
+                    // „Speichern“ stellt den Wecker, auch wenn seine Kategorie gerade aus ist.
+                    Speicher.aendern { alt ->
+                        val an = if (gespeichert.aktiv && !alt.istAn(gespeichert)) {
+                            alt.geschaltet(gespeichert.id, an = true).mitWecker(gespeichert.id) { gespeichert }
+                        } else {
+                            alt
+                        }
+                        an.ohneLeereGruppen()
+                    }
                     Planer.neuPlanen(context, gespeichert.id)
                     nav.zurueck()
-                    if (probe) Ablauf.probe(context, gespeichert.id) else if (gespeichert.aktiv) klingeltIn(gespeichert)
+                    if (probe) Ablauf.probe(context, gespeichert.id) else if (gespeichert.aktiv) klingeltIn(gespeichert.id)
                 },
                 loeschen = { w ->
-                    Speicher.aendern { d -> d.copy(wecker = d.wecker.filter { it.id != w.id }) }
+                    val gruppe = daten.gruppe(w.gruppeId)
+                    Speicher.aendern { d -> d.copy(wecker = d.wecker.filter { it.id != w.id }).ohneLeereGruppen() }
                     Planer.neuPlanen(context, w.id)
                     nav.zurueck()
                     bereich.launch {
@@ -122,7 +156,10 @@ fun WeckerNavigation(daten: Daten, neuerWecker: Boolean, neuerWeckerGeoeffnet: (
                             Speicher.aendern { d ->
                                 // Die Nummer kann inzwischen neu vergeben sein.
                                 val frei = if (d.wecker(w.id) == null) w else w.copy(id = d.naechsteId())
-                                d.copy(wecker = d.wecker + frei)
+                                d.copy(
+                                    wecker = d.wecker + frei,
+                                    gruppen = if (gruppe != null && d.gruppe(gruppe.id) == null) d.gruppen + gruppe else d.gruppen,
+                                )
                             }
                             Planer.allesPlanen(context)
                         }
@@ -134,6 +171,7 @@ fun WeckerNavigation(daten: Daten, neuerWecker: Boolean, neuerWeckerGeoeffnet: (
             val art = SchluesselArt.valueOf(eintrag.arguments?.getString("art") ?: SchluesselArt.CODE.name)
             SchluesselNeu(art, daten, abbrechen = { nav.zurueck() }, fertig = { nav.zurueck() })
         }
+        composable("schichten") { SchichtenSeite(daten, { nav.zu(it) }) { nav.zurueck() } }
         composable("zuverlaessig") { ZuverlaessigSeite(daten) { nav.zurueck() } }
         composable("verlauf") { VerlaufSeite(daten) { nav.zurueck() } }
     }

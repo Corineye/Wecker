@@ -34,7 +34,7 @@ enum class Behebung { MITTEILUNGEN, KANAL, VOLLBILD, GENAU, AKKU, KAMERA, STILLE
 object Bereitschaft {
     fun pruefen(c: Context, d: Daten): List<Pruefung> = buildList {
         val nm = c.getSystemService(NotificationManager::class.java)
-        val genutzt = d.wecker.filter { it.aktiv }.mapNotNull { d.schluessel(it.schluesselId)?.art }.toSet()
+        val genutzt = d.wecker.filter(d::istAn).mapNotNull { d.schluessel(it.schluesselId)?.art }.toSet()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val ok = c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()

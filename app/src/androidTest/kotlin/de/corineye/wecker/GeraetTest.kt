@@ -15,6 +15,10 @@ import androidx.test.uiautomator.Until
 import de.corineye.wecker.daten.Daten
 import de.corineye.wecker.daten.Einstellungen
 import de.corineye.wecker.daten.EreignisArt
+import de.corineye.wecker.daten.Gruppe
+import de.corineye.wecker.daten.Huerde
+import de.corineye.wecker.daten.SchichtArt
+import de.corineye.wecker.daten.Schichtplan
 import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Speicher
 import de.corineye.wecker.daten.Wecker
@@ -32,7 +36,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 /** Lässt den Wecker auf einem echten Android klingeln, über den echten AlarmManager. */
 @RunWith(AndroidJUnit4::class)
@@ -186,6 +192,98 @@ class GeraetTest {
         }
         warten("Dienst endet") { !KlingelDienst.laeuft }
         assertTrue(Speicher.jetzt.klingelt.isEmpty())
+    }
+
+    /** Löst angezeigte Plus-Aufgaben. */
+    private fun rechnen(anzahl: Int) = repeat(anzahl) {
+        val aufgabe = geraet.wait(Until.findObject(By.textContains(" + ")), 5000).text
+        geraet.findObject(By.clazz("android.widget.EditText")).text = "${aufgabe.split(" + ").sumOf(String::toInt)}"
+        tippen(By.text("Prüfen").enabled(true))
+        Thread.sleep(400)
+    }
+
+    private fun wischen(griff: String) {
+        val o = geraet.wait(Until.findObject(By.desc(griff)), 10_000)
+        assertNotNull("Nicht gefunden: $griff", o)
+        val b = o.visibleBounds
+        geraet.swipe(b.left + 60, b.centerY(), b.right - 10, b.centerY(), 25)
+    }
+
+    /** Die Wartezeit bis zur Frage überspringen. */
+    private fun frageGleich() {
+        Speicher.aendern { d -> d.copy(wachFragen = d.wachFragen.map { it.copy(fragtUm = System.currentTimeMillis() + 3000) }) }
+        Planer.allesPlanen(context)
+    }
+
+    @Test
+    fun aufgabeUndWachKontrolle() {
+        val w = Wecker(6, tage = (1..7).toSet(), huerde = Huerde.RECHNEN, stufe = 1, wachNach = 5)
+        Speicher.aendern { it.copy(wecker = listOf(w)) }
+        Ablauf.faellig(context, 6, ausSchlummer = false)
+        assertFalse("Die Mitteilung darf die Aufgabe nicht umgehen", Ablauf.frei(w))
+        warten("Klingelbildschirm ist da") { KlingelActivity.sichtbar.value }
+        tippen(By.text("Rechnen"))
+        assertTrue(wecktonLaeuft())
+        rechnen(3)
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+        val frage = Speicher.jetzt.wachFragen.single()
+        assertTrue("Fragt nach 5 Minuten", frage.fragtUm - System.currentTimeMillis() in 280_000..300_000)
+
+        // Handy weggelegt, Bildschirm aus: Die Frage kommt von selbst.
+        geraet.pressHome()
+        geraet.sleep()
+        frageGleich()
+        warten("gefragt", 30) { Speicher.jetzt.wachFragen.single().bis != null }
+        warten("Bildschirm geht an") { geraet.isScreenOn }
+        sehen("Bist du wach?")
+        foto("test-bist-du-wach")
+        wischen("Ich bin wach")
+        warten("beantwortet") { Speicher.jetzt.wachFragen.isEmpty() }
+        assertFalse(KlingelDienst.laeuft)
+        assertEquals(EreignisArt.WACH, Speicher.jetzt.verlauf.first().art)
+    }
+
+    @Test
+    fun ohneAntwortKlingeltEsWieder() {
+        Speicher.aendern { it.copy(wecker = listOf(Wecker(7, tage = (1..7).toSet(), wachNach = 3))) }
+        Ablauf.faellig(context, 7, ausSchlummer = false)
+        warten("klingelt") { wecktonLaeuft() }
+        Ablauf.ausschalten(context, 7)
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+        frageGleich()
+        warten("gefragt", 30) { Speicher.jetzt.wachFragen.single().bis != null }
+        Speicher.aendern { d -> d.copy(wachFragen = d.wachFragen.map { it.copy(bis = System.currentTimeMillis() + 3000) }) }
+        Planer.allesPlanen(context)
+        warten("klingelt wieder", 30) { wecktonLaeuft() }
+        val k = Speicher.jetzt.klingelt.single()
+        assertTrue(k.nachfrage)
+        assertFalse("Jetzt kein Schlummern mehr", Ablauf.darfSchlummern(Speicher.jetzt, k))
+        Ablauf.ausschalten(context, 7)
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+        assertEquals("Fragt danach erneut", 7, Speicher.jetzt.wachFragen.single().weckerId)
+    }
+
+    @Test
+    fun kategorieUndSchichtWerdenBeiAndroidAngemeldet() {
+        val morgen = LocalDate.now().plusDays(1)
+        val plan = Schichtplan(arten = listOf(SchichtArt("f", "Früh", 360, 840)), tage = mapOf("$morgen" to "f"))
+        val manager = context.getSystemService(AlarmManager::class.java)
+        Speicher.aendern {
+            it.copy(schichtplan = plan, gruppen = listOf(Gruppe("a", "Arbeit")), wecker = listOf(Wecker(8, 4, 30, schichtId = "f", gruppeId = "a")))
+        }
+        Planer.allesPlanen(context)
+        val soll = morgen.atTime(4, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals(soll, manager.nextAlarmClock?.triggerTime)
+        Speicher.aendern { it.gruppeGeschaltet("a", an = false) }
+        Planer.allesPlanen(context)
+        warten("Kategorie aus, nichts angemeldet") { manager.nextAlarmClock == null }
+        Speicher.aendern { it.gruppeGeschaltet("a", an = true) }
+        Planer.allesPlanen(context)
+        warten("wieder angemeldet") { manager.nextAlarmClock?.triggerTime == soll }
+        // Schicht im Kalender gestrichen: Es bleibt still.
+        Speicher.aendern { it.copy(schichtplan = plan.copy(tage = emptyMap())) }
+        Planer.allesPlanen(context)
+        warten("frei, nichts angemeldet") { manager.nextAlarmClock == null }
     }
 
     @Test

@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AlarmOff
@@ -38,7 +36,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,14 +57,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -75,21 +72,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import de.corineye.wecker.daten.Daten
+import de.corineye.wecker.daten.Huerde
 import de.corineye.wecker.daten.Schluessel
 import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Termin
+import de.corineye.wecker.daten.WachFrage
 import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.schluessel.NfcErgebnis
 import de.corineye.wecker.schluessel.NfcLesen
 import de.corineye.wecker.schluessel.Pruefwert
+import de.corineye.wecker.system.Meldungen
 import de.corineye.wecker.ui.KameraScan
 import de.corineye.wecker.ui.KartenForm
 import de.corineye.wecker.ui.LocalGlasGrund
@@ -107,11 +105,10 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Schritt { KLINGELT, SCHLUESSEL, NOTAUSGANG }
+private enum class Schritt { KLINGELT, SCHLUESSEL, HUERDE, SCHLUMMER_ENDE, NOTAUSGANG }
 
 @Composable
 fun KlingelAnzeige(
@@ -120,6 +117,7 @@ fun KlingelAnzeige(
     fertig: Int?,
     schlummern: (Int) -> Unit,
     ausschalten: (Int) -> Unit,
+    wach: (Int) -> Unit,
     entsperren: (() -> Unit) -> Unit,
     schliessen: () -> Unit,
 ) {
@@ -128,6 +126,11 @@ fun KlingelAnzeige(
     val id = klingelnd?.weckerId ?: pause?.weckerId
     val wecker = id?.let { daten.wecker(it) }
 
+    val frage = daten.wachFragen.firstOrNull { it.bis != null }
+    if (wecker == null && frage != null) {
+        BistDuWach(frage) { wach(frage.weckerId) }
+        return
+    }
     if (wecker == null) {
         val erledigt = fertig?.let { daten.wecker(it) }
         if (erledigt != null) {
@@ -141,8 +144,16 @@ fun KlingelAnzeige(
     val code = daten.schluessel(wecker.schluesselId)
     // Beim nächsten Wecker in der Schlange wieder von vorn anfangen.
     var schritt by rememberSaveable(wecker.id, klingelnd?.seit) {
-        mutableStateOf(if (klingelnd == null) Schritt.SCHLUESSEL else Schritt.KLINGELT)
+        mutableStateOf(
+            when {
+                klingelnd != null -> Schritt.KLINGELT
+                code != null -> Schritt.SCHLUESSEL
+                wecker.huerde != Huerde.KEINE -> Schritt.HUERDE
+                else -> Schritt.SCHLUMMER_ENDE
+            },
+        )
     }
+    val nachCode = { if (wecker.huerde == Huerde.KEINE) ausschalten(wecker.id) else schritt = Schritt.HUERDE }
     val zurueck = { if (klingelnd == null) schliessen() else schritt = Schritt.KLINGELT }
     BackHandler { if (schritt != Schritt.KLINGELT) zurueck() }
 
@@ -158,7 +169,7 @@ fun KlingelAnzeige(
                 },
                 ausschalten = {
                     when (code?.art) {
-                        null -> ausschalten(wecker.id)
+                        null -> nachCode()
                         // NFC liest Android nur bei entsperrtem Handy.
                         SchluesselArt.NFC -> entsperren { schritt = Schritt.SCHLUESSEL }
                         SchluesselArt.CODE -> schritt = Schritt.SCHLUESSEL
@@ -166,11 +177,18 @@ fun KlingelAnzeige(
                 },
             )
             schritt == Schritt.NOTAUSGANG -> Notausgang(geschafft = { ausschalten(wecker.id) }, zurueck = zurueck)
+            schritt == Schritt.HUERDE -> HuerdeLoesen(
+                wecker.huerde,
+                wecker.stufe,
+                geschafft = { ausschalten(wecker.id) },
+                zurueck = zurueck,
+                notausgang = { schritt = Schritt.NOTAUSGANG },
+            )
             code == null -> SchlummernBeenden({ ausschalten(wecker.id) }, zurueck)
             else -> SchluesselZeigen(
                 code,
                 entsperren = { entsperren {} },
-                passt = { ausschalten(wecker.id) },
+                passt = nachCode,
                 zurueck = zurueck,
                 notausgang = { schritt = Schritt.NOTAUSGANG },
             )
@@ -310,7 +328,7 @@ private fun Knoepfe(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, aus
                 contentAlignment = Alignment.Center,
             ) { Text("Noch ${w.schlummerMinuten} Minuten", style = MaterialTheme.typography.titleLarge) }
         }
-        if (code == null) {
+        if (Ablauf.frei(w)) {
             Wischen("Ausschalten", ausschalten)
         } else {
             Row(
@@ -319,12 +337,20 @@ private fun Knoepfe(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, aus
                 Arrangement.Center,
                 Alignment.CenterVertically,
             ) {
-                Icon(if (code.art == SchluesselArt.NFC) Icons.Outlined.Nfc else Icons.Outlined.QrCodeScanner, null, tint = s.onPrimary)
+                Icon(
+                    when (code?.art) {
+                        SchluesselArt.NFC -> Icons.Outlined.Nfc
+                        SchluesselArt.CODE -> Icons.Outlined.QrCodeScanner
+                        null -> w.huerde.bild
+                    },
+                    null,
+                    tint = s.onPrimary,
+                )
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text("Ausschalten", style = MaterialTheme.typography.titleLarge, color = s.onPrimary)
                     Text(
-                        code.name,
+                        listOfNotNull(code?.name, w.huerde.titel.takeIf { w.huerde != Huerde.KEINE }).joinToString(", dann "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = s.onPrimary,
                         maxLines = 1,
@@ -467,63 +493,42 @@ private fun SchlummernBeenden(ausschalten: () -> Unit, zurueck: () -> Unit) = Co
     TextButton(onClick = zurueck) { Text("Weiter schlummern") }
 }
 
-private const val AUFGABEN = 6
-
-/** Mühsamer Ausweg, falls Zahnpasta oder Tag verschwunden sind. Dabei klingelt es normal weiter. */
+/** Die Nachfrage ein paar Minuten nach dem Ausschalten. */
 @Composable
-private fun Notausgang(geschafft: () -> Unit, zurueck: () -> Unit) {
-    var richtig by rememberSaveable { mutableIntStateOf(0) }
-    var a by rememberSaveable { mutableIntStateOf(Random.nextInt(23, 90)) }
-    var b by rememberSaveable { mutableIntStateOf(Random.nextInt(13, 90)) }
-    var eingabe by rememberSaveable { mutableStateOf("") }
-    var falsch by remember { mutableStateOf(false) }
-    val fokus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { fokus.requestFocus() }
-
-    val pruefen = {
-        if (eingabe.toIntOrNull() == a + b) {
-            richtig++
-            falsch = false
-        } else {
-            // Raten lohnt sich nicht.
-            richtig = 0
-            falsch = true
+private fun BistDuWach(frage: WachFrage, wach: () -> Unit) {
+    val bis = frage.bis ?: return
+    var rest by remember(bis) { mutableLongStateOf(bis - System.currentTimeMillis()) }
+    LaunchedEffect(bis) {
+        while (rest > 0) {
+            delay(250)
+            rest = bis - System.currentTimeMillis()
         }
-        eingabe = ""
-        a = Random.nextInt(23, 90)
-        b = Random.nextInt(13, 90)
-        if (richtig >= AUFGABEN) geschafft()
     }
-
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        Arrangement.spacedBy(20.dp),
-        Alignment.CenterHorizontally,
-    ) {
-        Text("Ohne Code ausschalten", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Text(
-            if (falsch) "Falsch, noch mal von vorn." else "Löse $AUFGABEN Aufgaben hintereinander. Geschafft: $richtig von $AUFGABEN",
-            color = if (falsch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Text("$a + $b", style = Ziffern.copy(fontSize = MaterialTheme.typography.displayLarge.fontSize))
-        OutlinedTextField(
-            eingabe,
-            { eingabe = it.filter(Char::isDigit).take(3) },
-            Modifier.width(160.dp).focusRequester(fokus),
-            textStyle = Ziffern.copy(
-                fontSize = MaterialTheme.typography.headlineMedium.fontSize,
-                textAlign = TextAlign.Center,
-                color = LocalContentColor.current,
-            ),
-            singleLine = true,
-            label = { Text("Ergebnis") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (eingabe.isNotEmpty()) pruefen() }),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = zurueck) { Text("Zurück") }
-            Button(onClick = pruefen, enabled = eingabe.isNotEmpty()) { Text("Prüfen") }
+    val grund = rememberGlasGrund()
+    CompositionLocalProvider(LocalGlasGrund provides grund) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) {
+            Box(Modifier.matchParentSize().glasGrund(grund).morgenrot())
+            Column(
+                Modifier.widthIn(max = 480.dp).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                Arrangement.spacedBy(28.dp),
+                Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "Bist du wach?",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                val sekunden = ((rest + 999) / 1000).coerceAtLeast(0)
+                Text(
+                    "Sonst klingelt es in %d:%02d wieder.".format(sekunden / 60, sekunden % 60),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Wischen("Ich bin wach", wach)
+            }
         }
     }
 }
@@ -563,6 +568,14 @@ private fun Fertig(daten: Daten, w: Wecker, schliessen: () -> Unit) {
                     Text("Das steht jetzt an", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(w.aufgabe, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 }
+            }
+            daten.wachFragen.firstOrNull { it.weckerId == w.id }?.let {
+                Text(
+                    "Um ${Meldungen.uhrzeit(LocalContext.current, it.fragtUm)} frage ich nach, ob du wirklich wach bist.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
             }
             Termin.naechsterUeberhaupt(daten, jetzt)?.let { (_, zeit) ->
                 Text(

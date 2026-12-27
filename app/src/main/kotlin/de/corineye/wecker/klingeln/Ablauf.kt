@@ -3,20 +3,29 @@ package de.corineye.wecker.klingeln
 import android.content.Context
 import de.corineye.wecker.daten.Daten
 import de.corineye.wecker.daten.EreignisArt
+import de.corineye.wecker.daten.Huerde
 import de.corineye.wecker.daten.Klingelnd
 import de.corineye.wecker.daten.Schlummernd
 import de.corineye.wecker.daten.Speicher
+import de.corineye.wecker.daten.WachFrage
+import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.ereignisse.Ereignisse
 import de.corineye.wecker.system.Meldungen
 import de.corineye.wecker.system.Planer
 
 /** Alle Übergänge zwischen „gestellt“, „klingelt“, „schlummert“ und „aus“. */
 object Ablauf {
+    /** So lange bleibt Zeit für die Antwort auf „Bist du wach?“. */
+    const val WACH_FRIST_MS = 2 * 60_000L
+
+    /** Ohne Code und ohne Aufgabe darf auch die Mitteilung ausschalten. */
+    fun frei(w: Wecker) = w.schluesselId == null && w.huerde == Huerde.KEINE
+
     fun faellig(context: Context, id: Int, ausSchlummer: Boolean) {
         val vorher = Speicher.jetzt
         val w = vorher.wecker(id)
         val pause = vorher.schlummert.firstOrNull { it.weckerId == id }
-        val gueltig = w != null && if (ausSchlummer) pause != null else w.aktiv
+        val gueltig = w != null && if (ausSchlummer) pause != null else vorher.istAn(w)
         if (!gueltig) return
         Speicher.aendern { d -> d.jetztKlingelnd(id, ausSchlummer, System.currentTimeMillis()) }
         KlingelDienst.starten(context)
@@ -35,7 +44,7 @@ object Ablauf {
 
     fun darfSchlummern(d: Daten, k: Klingelnd): Boolean {
         val w = d.wecker(k.weckerId) ?: return false
-        return w.schlummerMinuten > 0 && (w.schlummerAnzahl == 0 || k.geschlummert < w.schlummerAnzahl)
+        return !k.nachfrage && w.schlummerMinuten > 0 && (w.schlummerAnzahl == 0 || k.geschlummert < w.schlummerAnzahl)
     }
 
     fun schlummern(context: Context, id: Int) {
@@ -57,6 +66,36 @@ object Ablauf {
 
     /** Beendet Klingeln und Schlummern. Ob das erlaubt ist, prüft vorher die Oberfläche. */
     fun ausschalten(context: Context, id: Int) = beenden(context, id, EreignisArt.AUSGESCHALTET)
+
+    /** Erst wird gefragt, beim zweiten Aufruf ist die Zeit für die Antwort um. */
+    fun nachfragen(context: Context, id: Int) {
+        val jetzt = System.currentTimeMillis()
+        val d = Speicher.jetzt
+        val frage = d.wachFragen.firstOrNull { it.weckerId == id } ?: return
+        val w = d.wecker(id) ?: return
+        if (frage.bis == null) {
+            Speicher.aendern { it.copy(wachFragen = it.wachFragen - frage + frage.copy(bis = jetzt + WACH_FRIST_MS)) }
+        } else {
+            Speicher.aendern {
+                it.copy(
+                    wachFragen = it.wachFragen - frage,
+                    klingelt = it.klingelt.filter { k -> k.weckerId != id } + Klingelnd(id, jetzt, nachfrage = true),
+                )
+            }
+            KlingelDienst.starten(context)
+            Ereignisse.melden(EreignisArt.KEINE_ANTWORT, w)
+        }
+        Planer.allesPlanen(context)
+    }
+
+    /** „Ich bin wach“. Gilt nur, wenn schon gefragt wurde. */
+    fun wach(context: Context, id: Int) {
+        val d = Speicher.jetzt
+        val frage = d.wachFragen.firstOrNull { it.weckerId == id && it.bis != null } ?: return
+        Speicher.aendern { it.copy(wachFragen = it.wachFragen - frage) }
+        d.wecker(id)?.let { Ereignisse.melden(EreignisArt.WACH, it) }
+        Planer.allesPlanen(context)
+    }
 
     /** Nach einer Stunde ohne Reaktion ist vermutlich niemand da. */
     fun aufgeben(context: Context, id: Int) {
@@ -86,10 +125,13 @@ object Ablauf {
         val probe = d.klingelt.firstOrNull { it.weckerId == id }?.probe
             ?: d.schlummert.firstOrNull { it.weckerId == id }?.probe
             ?: return
+        val fragen = d.wecker(id)?.wachNach?.takeIf { it > 0 && !probe && art == EreignisArt.AUSGESCHALTET }
         Speicher.aendern {
             it.copy(
                 klingelt = it.klingelt.filter { k -> k.weckerId != id },
                 schlummert = it.schlummert.filter { s -> s.weckerId != id },
+                wachFragen = it.wachFragen.filter { f -> f.weckerId != id } +
+                    listOfNotNull(fragen?.let { min -> WachFrage(id, System.currentTimeMillis() + min * 60_000L) }),
             )
         }
         Planer.schlummerAbmelden(context, id)
@@ -105,6 +147,7 @@ internal fun Daten.jetztKlingelnd(id: Int, ausSchlummer: Boolean, jetzt: Long): 
     return copy(
         klingelt = klingelt.filter { it.weckerId != id } + neu,
         schlummert = schlummert.filter { it.weckerId != id },
+        wachFragen = wachFragen.filter { it.weckerId != id },
         geplant = if (ausSchlummer) geplant else geplant - id,
         // Ein einmaliger Wecker hat mit dem Klingeln seine Aufgabe erfüllt.
         wecker = if (ausSchlummer) wecker else wecker.map { if (it.id == id && !it.wiederholt) it.copy(aktiv = false) else it },

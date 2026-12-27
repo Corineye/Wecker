@@ -13,7 +13,9 @@ class WeckerEmpfaenger : BroadcastReceiver() {
         when (intent.action) {
             KLINGELN -> Ablauf.faellig(context, id, intent.getBooleanExtra(SCHLUMMER, false))
             SCHLUMMERN -> Ablauf.schlummern(context, id)
-            AUSSCHALTEN -> if (Speicher.jetzt.wecker(id)?.schluesselId == null) Ablauf.ausschalten(context, id)
+            AUSSCHALTEN -> if (Speicher.jetzt.wecker(id)?.let(Ablauf::frei) == true) Ablauf.ausschalten(context, id)
+            WACH_FRAGEN -> Ablauf.nachfragen(context, id)
+            WACH -> Ablauf.wach(context, id)
         }
     }
 
@@ -21,6 +23,8 @@ class WeckerEmpfaenger : BroadcastReceiver() {
         const val KLINGELN = "de.corineye.wecker.KLINGELN"
         const val SCHLUMMERN = "de.corineye.wecker.SCHLUMMERN"
         const val AUSSCHALTEN = "de.corineye.wecker.AUSSCHALTEN"
+        const val WACH_FRAGEN = "de.corineye.wecker.WACH_FRAGEN"
+        const val WACH = "de.corineye.wecker.WACH"
         const val ID = "id"
         const val SCHLUMMER = "schlummer"
     }
@@ -33,6 +37,12 @@ class NeuPlanenEmpfaenger : BroadcastReceiver() {
             // Uhr umgestellt: Alte Zeitpunkte sagen nichts mehr darüber aus, ob etwas verpasst wurde.
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->
                 Speicher.aendern { it.copy(geplant = emptyMap()) }
+            // Die Kalender-App meldet einen neuen Schichtplan. Geplant wird, sobald er geholt ist.
+            Schichten.GEAENDERT -> {
+                val offen = goAsync()
+                Schichten.holenDanach(context) { offen.finish() }
+                return
+            }
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
@@ -42,5 +52,6 @@ class NeuPlanenEmpfaenger : BroadcastReceiver() {
         }
         Ablauf.nachNeustart(context)
         Planer.allesPlanen(context)
+        Schichten.holenDanach(context)
     }
 }

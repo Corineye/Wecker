@@ -49,9 +49,9 @@ class TerminTest {
         // Um 7:00 Uhr wird trotz kürzerer Nacht um 7:00 Uhr geklingelt.
         assertEquals(zeit(3, 29, 7, 0), Termin.naechster(w(7, 0, 7), zeit(3, 28, 23, 0)))
         // 25. Oktober: 2:30 Uhr gibt es zweimal, geklingelt wird nur beim ersten Mal.
-        val erstes = Termin.naechster(w(2, 30), zeit(10, 24, 23, 0))
+        val erstes = Termin.naechster(w(2, 30), zeit(10, 24, 23, 0))!!
         assertEquals(2, erstes.offset.totalSeconds / 3600)
-        assertEquals(26, Termin.naechster(w(2, 30), erstes).dayOfMonth)
+        assertEquals(26, Termin.naechster(w(2, 30), erstes)!!.dayOfMonth)
     }
 
     @Test

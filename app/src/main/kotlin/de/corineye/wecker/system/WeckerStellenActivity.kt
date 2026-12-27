@@ -30,11 +30,11 @@ class WeckerStellenActivity : Activity() {
         val tage = intent.getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS).orEmpty()
             .mapNotNull { isoTag(it) }.toSet()
         val name = intent.getStringExtra(AlarmClock.EXTRA_MESSAGE).orEmpty().take(60)
-        val gleich = { w: Wecker -> w.stunde == stunde && w.minute == minute && w.tage == tage && w.name == name }
+        val gleich = { w: Wecker -> w.stunde == stunde && w.minute == minute && w.tage == tage && w.name == name && w.schichtId == null }
 
         val d = Speicher.aendern { d ->
             if (d.wecker.any(gleich)) {
-                d.copy(wecker = d.wecker.map { if (gleich(it)) it.copy(aktiv = true) else it })
+                d.geschaltet(d.wecker.first(gleich).id, an = true)
             } else {
                 val vibration = intent.getBooleanExtra(AlarmClock.EXTRA_VIBRATE, true)
                 d.copy(wecker = d.wecker + Wecker(d.naechsteId(), stunde, minute, tage, name = name, vibration = vibration))
@@ -44,7 +44,7 @@ class WeckerStellenActivity : Activity() {
         Planer.neuPlanen(this, w.id)
 
         val jetzt = System.currentTimeMillis()
-        val dauer = Termin.dauerText(jetzt, Termin.naechster(w, jetzt))
+        val dauer = Termin.dauerText(jetzt, Termin.naechster(w, jetzt, d.schichtplan) ?: jetzt)
         Toast.makeText(this, "Wecker klingelt in $dauer", Toast.LENGTH_LONG).show()
         if (!intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)) {
             startActivity(Intent(this, MainActivity::class.java))

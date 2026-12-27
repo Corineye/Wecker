@@ -13,6 +13,9 @@ import de.corineye.wecker.daten.Speicher
 import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.ereignisse.Ereignisse
+import de.corineye.wecker.klingeln.Ablauf
+import de.corineye.wecker.widget.NaechsterWidget
+import de.corineye.wecker.widget.faelltAus
 
 /**
  * Meldet alle Termine über [AlarmManager.setAlarmClock] bei Android an. Das ist die Schnittstelle
@@ -25,34 +28,46 @@ object Planer {
 
     /** So lange darf ein fälliger Termin unterwegs sein, bevor er als verpasst gilt. */
     private const val UNTERWEGS_MS = 60_000L
-    private const val SCHLUMMER_VERSATZ = 1_000_000
+    private const val VERSATZ = 1_000_000
+
+    private enum class Anlass { TERMIN, SCHLUMMERN, WACH }
 
     fun allesPlanen(context: Context, jetzt: Long = System.currentTimeMillis()) {
         verpassteBehandeln(context, jetzt)
         val vorher = Speicher.jetzt.geplant.keys
+        val fragenVorher = Speicher.jetzt.wachFragen
         val nachher = Speicher.aendern { d ->
             d.copy(
-                geplant = d.wecker.filter { it.aktiv }.associate { w ->
+                geplant = d.wecker.filter(d::istAn).mapNotNull { w ->
                     val alt = d.geplant[w.id]
                     val unterwegs = alt != null && alt <= jetzt && alt > jetzt - UNTERWEGS_MS
-                    w.id to if (unterwegs) alt!! else Termin.naechster(w, jetzt)
+                    (if (unterwegs) alt else Termin.naechster(w, jetzt, d.schichtplan))?.let { w.id to it }
+                }.toMap(),
+                wachFragen = d.wachFragen.filter { f ->
+                    d.wecker(f.weckerId) != null && (f.bis ?: (f.fragtUm + Ablauf.WACH_FRIST_MS)) > jetzt - NACHHOLEN_MS
                 },
+                ausgelassen = d.faelltAus(jetzt),
             )
         }
-        (vorher - nachher.geplant.keys).forEach { abmelden(context, it, schlummer = false) }
-        nachher.geplant.forEach { (id, zeit) -> if (zeit > jetzt) anmelden(context, id, zeit, schlummer = false) }
-        nachher.schlummert.forEach { anmelden(context, it.weckerId, maxOf(it.bis, jetzt + 1000), schlummer = true) }
+        (vorher - nachher.geplant.keys).forEach { abmelden(context, it) }
+        nachher.geplant.forEach { (id, zeit) -> if (zeit > jetzt) anmelden(context, id, zeit) }
+        nachher.schlummert.forEach { anmelden(context, it.weckerId, maxOf(it.bis, jetzt + 1000), Anlass.SCHLUMMERN) }
+        fragenVorher.filter { alt -> nachher.wachFragen.none { it.weckerId == alt.weckerId } }
+            .forEach { abmelden(context, it.weckerId, Anlass.WACH) }
+        nachher.wachFragen.forEach { anmelden(context, it.weckerId, maxOf(it.bis ?: it.fragtUm, jetzt + 1000), Anlass.WACH) }
         Meldungen.schlummerAnzeigen(context, nachher)
+        Meldungen.wachFrageAnzeigen(context, nachher)
+        NaechsterWidget.auffrischen(context)
     }
 
     /** Nach Änderungen an einem Wecker: alten Termin vergessen und neu planen. */
     fun neuPlanen(context: Context, id: Int) {
         Speicher.aendern { it.copy(geplant = it.geplant - id) }
-        abmelden(context, id, schlummer = false)
+        abmelden(context, id)
         allesPlanen(context)
     }
 
-    fun schlummerAbmelden(context: Context, id: Int) = abmelden(context, id, schlummer = true)
+    fun schlummerAbmelden(context: Context, id: Int) = abmelden(context, id, Anlass.SCHLUMMERN)
 
     private fun verpassteBehandeln(context: Context, jetzt: Long) {
         val d = Speicher.jetzt
@@ -60,7 +75,7 @@ object Planer {
         if (faellig.isEmpty()) return
         val verpasst = mutableListOf<Wecker>()
         faellig.forEach { (id, zeit) ->
-            val w = d.wecker(id)?.takeIf { it.aktiv } ?: return@forEach
+            val w = d.wecker(id)?.takeIf(d::istAn) ?: return@forEach
             if (jetzt - zeit <= NACHHOLEN_MS) {
                 Speicher.aendern { it.alsSchlummernd(id, jetzt + 2000) }
             } else {
@@ -84,9 +99,9 @@ object Planer {
             de.corineye.wecker.daten.Schlummernd(id, bis, geschlummert = 0),
     )
 
-    private fun anmelden(context: Context, id: Int, zeit: Long, schlummer: Boolean) {
+    private fun anmelden(context: Context, id: Int, zeit: Long, anlass: Anlass = Anlass.TERMIN) {
         val manager = context.getSystemService(AlarmManager::class.java)
-        val ziel = ausloeser(context, id, schlummer, PendingIntent.FLAG_UPDATE_CURRENT)!!
+        val ziel = ausloeser(context, id, anlass, PendingIntent.FLAG_UPDATE_CURRENT)!!
         val zeigen = PendingIntent.getActivity(
             context,
             0,
@@ -102,20 +117,20 @@ object Planer {
         manager.setAlarmClock(AlarmManager.AlarmClockInfo(zeit, zeigen), ziel)
     }
 
-    private fun abmelden(context: Context, id: Int, schlummer: Boolean) {
-        val ziel = ausloeser(context, id, schlummer, PendingIntent.FLAG_NO_CREATE) ?: return
+    private fun abmelden(context: Context, id: Int, anlass: Anlass = Anlass.TERMIN) {
+        val ziel = ausloeser(context, id, anlass, PendingIntent.FLAG_NO_CREATE) ?: return
         context.getSystemService(AlarmManager::class.java).cancel(ziel)
         ziel.cancel()
     }
 
-    private fun ausloeser(context: Context, id: Int, schlummer: Boolean, flag: Int): PendingIntent? =
+    private fun ausloeser(context: Context, id: Int, anlass: Anlass, flag: Int): PendingIntent? =
         PendingIntent.getBroadcast(
             context,
-            if (schlummer) id + SCHLUMMER_VERSATZ else id,
+            id + anlass.ordinal * VERSATZ,
             Intent(context, WeckerEmpfaenger::class.java)
-                .setAction(WeckerEmpfaenger.KLINGELN)
+                .setAction(if (anlass == Anlass.WACH) WeckerEmpfaenger.WACH_FRAGEN else WeckerEmpfaenger.KLINGELN)
                 .putExtra(WeckerEmpfaenger.ID, id)
-                .putExtra(WeckerEmpfaenger.SCHLUMMER, schlummer),
+                .putExtra(WeckerEmpfaenger.SCHLUMMER, anlass == Anlass.SCHLUMMERN),
             flag or PendingIntent.FLAG_IMMUTABLE,
         )
 }

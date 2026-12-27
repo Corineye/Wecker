@@ -71,7 +71,7 @@ fun nfcVorhanden(): Boolean {
 fun SchluesselListe(daten: Daten, rand: PaddingValues, neu: (SchluesselArt) -> Unit) {
     var weg by remember { mutableStateOf<Schluessel?>(null) }
     // Solange etwas schlummert, darf sein Code nicht verschwinden.
-    val gesperrt = daten.schlummert.mapNotNull { daten.wecker(it.weckerId)?.schluesselId }
+    val gesperrt = (daten.schlummert.map { it.weckerId } + daten.wachFragen.map { it.weckerId }).mapNotNull { daten.wecker(it)?.schluesselId }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(rand)) {
         SchmaleSpalte {

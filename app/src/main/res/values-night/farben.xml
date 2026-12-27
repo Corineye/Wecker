@@ -1,3 +1,8 @@
 <resources>
     <color name="fenster">#0B0C0E</color>
+    <color name="widget_grund">#1E1F22</color>
+    <color name="widget_text">#F2F2F3</color>
+    <color name="widget_leise">#B4B6BA</color>
+    <color name="widget_taste">#FFC91F</color>
+    <color name="widget_taste_text">#231A00</color>
 </resources>

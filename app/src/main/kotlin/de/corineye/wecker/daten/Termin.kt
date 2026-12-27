@@ -2,36 +2,50 @@ package de.corineye.wecker.daten
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 object Termin {
     /**
-     * Nächster Termin nach [ab]. Gibt es die Uhrzeit wegen der Sommerzeit-Umstellung nicht
-     * (2:30 Uhr), klingelt es zur entsprechend verschobenen Uhrzeit (3:30 Uhr).
+     * Nächster Termin nach [ab], `null` nur bei Schichtweckern ohne passende Schicht im [plan].
+     * Gibt es die Uhrzeit wegen der Sommerzeit-Umstellung nicht (2:30 Uhr), klingelt es zur
+     * entsprechend verschobenen Uhrzeit (3:30 Uhr).
      */
-    fun naechster(w: Wecker, ab: ZonedDateTime): ZonedDateTime {
+    fun naechster(w: Wecker, ab: ZonedDateTime, plan: Schichtplan = Schichtplan()): ZonedDateTime? {
         val sprung = Instant.ofEpochMilli(w.ueberspringenBis).atZone(ab.zone)
         val start = if (w.wiederholt && sprung.isAfter(ab)) sprung else ab
         val uhrzeit = LocalTime.of(w.stunde, w.minute)
-        for (i in 0L..8L) {
-            val tag = start.toLocalDate().plusDays(i)
-            if (w.wiederholt && tag.dayOfWeek.value !in w.tage) continue
-            val termin = ZonedDateTime.of(tag, uhrzeit, start.zone)
-            if (termin.isAfter(start)) return termin
+        val kandidaten = if (w.schichtId != null) {
+            schichtTage(w, plan)
+        } else {
+            (0L..8L).asSequence().map { start.toLocalDate().plusDays(it) }
+                .filter { !w.wiederholt || it.dayOfWeek.value in w.tage }
         }
-        error("Kein Termin für Wecker ${w.id} mit Tagen ${w.tage}")
+        return kandidaten.map { ZonedDateTime.of(it, uhrzeit, start.zone) }.firstOrNull { it.isAfter(start) }
     }
 
-    fun naechster(w: Wecker, jetzt: Long = System.currentTimeMillis()): Long =
-        naechster(w, Instant.ofEpochMilli(jetzt).atZone(ZoneId.systemDefault())).toInstant().toEpochMilli()
+    /** Liegt die Weckzeit nach dem Beginn der Schicht, ist der Abend davor gemeint. */
+    fun amVortag(w: Wecker, plan: Schichtplan) = plan.art(w.schichtId)?.von?.let { w.minuteDesTages > it } == true
+
+    private fun schichtTage(w: Wecker, plan: Schichtplan): Sequence<LocalDate> {
+        val versatz = if (amVortag(w, plan)) -1L else 0L
+        return plan.tage.filterValues { it == w.schichtId }.keys.sorted().asSequence()
+            .map { LocalDate.parse(it).plusDays(versatz) }
+    }
+
+    fun naechster(w: Wecker, jetzt: Long, plan: Schichtplan): Long? =
+        naechster(w, Instant.ofEpochMilli(jetzt).atZone(ZoneId.systemDefault()), plan)?.toInstant()?.toEpochMilli()
+
+    /** Der nächste reguläre Termin aller eingeschalteten Wecker. */
+    fun naechsterRegulaer(d: Daten, jetzt: Long): Pair<Wecker, Long>? =
+        d.wecker.filter(d::istAn).mapNotNull { w -> naechster(w, jetzt, d.schichtplan)?.let { w to it } }.minByOrNull { it.second }
 
     /** Der Zeitpunkt, an dem es als Nächstes klingelt, auch nach dem Schlummern. */
     fun naechsterUeberhaupt(d: Daten, jetzt: Long): Pair<Wecker, Long>? {
-        val regulaer = d.wecker.filter { it.aktiv }.map { it to naechster(it, jetzt) }
         val schlummernd = d.schlummert.mapNotNull { s -> d.wecker(s.weckerId)?.let { it to s.bis } }
-        return (regulaer + schlummernd).minByOrNull { it.second }
+        return (schlummernd + listOfNotNull(naechsterRegulaer(d, jetzt))).minByOrNull { it.second }
     }
 
     /** „7 Std. 12 Min.“, aufgerundet auf volle Minuten. */

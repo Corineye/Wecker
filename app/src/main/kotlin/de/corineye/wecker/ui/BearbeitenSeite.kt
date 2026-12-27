@@ -35,12 +35,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Snooze
 import androidx.compose.material.icons.outlined.Swipe
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -83,11 +87,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import de.corineye.wecker.daten.Daten
+import de.corineye.wecker.daten.Huerde
 import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.klingeln.Klang
 import de.corineye.wecker.klingeln.Toene
+import de.corineye.wecker.klingeln.beschreibung
+import de.corineye.wecker.klingeln.bild
+import de.corineye.wecker.klingeln.titel
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
@@ -99,18 +107,19 @@ private val WeckerSaver = Saver<Wecker, String>(
     restore = { Json.decodeFromString(Wecker.serializer(), it) },
 )
 
-private enum class Offen { NICHTS, UHR, SCHLUESSEL, TON, SCHLUMMERN, VERWERFEN, NEU_CODE, NEU_NFC }
+private enum class Offen { NICHTS, UHR, SCHLUESSEL, TON, SCHLUMMERN, VERWERFEN, HUERDE, WACH, GRUPPE, SCHICHT, NEU_CODE, NEU_NFC }
 
 @Composable
 fun BearbeitenSeite(
     daten: Daten,
     id: Int,
+    schicht: String?,
     zurueck: () -> Unit,
     speichern: (Wecker, probe: Boolean) -> Unit,
     loeschen: (Wecker) -> Unit,
 ) {
     val anfang = rememberSaveable(id, stateSaver = WeckerSaver) {
-        mutableStateOf(daten.wecker(id) ?: neuerWecker(daten))
+        mutableStateOf(daten.wecker(id) ?: neuerWecker(daten, schicht))
     }.value
     var w by rememberSaveable(id, stateSaver = WeckerSaver) { mutableStateOf(anfang) }
     var offen by rememberSaveable(id) { mutableStateOf(Offen.NICHTS) }
@@ -163,7 +172,8 @@ fun BearbeitenSeite(
                     tippen = { offen = Offen.UHR },
                 )
                 Text(
-                    "Klingelt in " + Termin.dauerText(jetzt, Termin.naechster(w, jetzt)),
+                    Termin.naechster(w, jetzt, daten.schichtplan)?.let { "Klingelt in " + Termin.dauerText(jetzt, it) }
+                        ?: "Klingelt, sobald die Schicht im Plan steht",
                     Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 18.dp),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -171,16 +181,27 @@ fun BearbeitenSeite(
                 )
                 Karte {
                     Text(
-                        wann(w.copy(aktiv = true), jetzt),
+                        wann(w, jetzt, daten.schichtplan, an = true),
                         Modifier.padding(horizontal = 22.dp).padding(top = 10.dp, bottom = 8.dp),
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    Wochentage(w.tage) { w = w.copy(tage = it, ueberspringenBis = 0) }
-                    Spacer(Modifier.height(8.dp))
-                    if (w.wiederholt) {
+                    if (w.schichtId == null) {
+                        Wochentage(w.tage) { w = w.copy(tage = it, ueberspringenBis = 0) }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (w.schichtId != null || daten.schichtplan.arten.isNotEmpty()) {
+                        if (w.schichtId == null) Trenner()
+                        Zeile(
+                            "Nach Schichtplan",
+                            text = w.schichtId?.let { daten.schichtplan.art(it)?.let(::schichtText) ?: "Schichtart gibt es nicht mehr" } ?: "Aus",
+                            icon = Icons.Outlined.EventRepeat,
+                            onClick = { offen = Offen.SCHICHT },
+                        )
+                    }
+                    val naechster = Termin.naechster(w.copy(ueberspringenBis = 0), jetzt, daten.schichtplan)
+                    if (w.wiederholt && naechster != null) {
                         Trenner()
                         val sprung = w.ueberspringenBis > jetzt
-                        val naechster = Termin.naechster(w.copy(ueberspringenBis = 0), jetzt)
                         SchalterZeile("${tagText(naechster, jetzt)} auslassen", sprung) {
                             w = w.copy(ueberspringenBis = if (it) naechster else 0)
                         }
@@ -201,6 +222,20 @@ fun BearbeitenSeite(
                         onClick = { offen = Offen.SCHLUESSEL },
                     )
                     Trenner()
+                    Zeile(
+                        "Aufgabe zum Ausschalten",
+                        text = if (w.huerde == Huerde.KEINE) "Keine" else "${w.huerde.titel}: ${w.huerde.beschreibung(w.stufe)}",
+                        icon = if (w.huerde == Huerde.KEINE) Icons.Outlined.Extension else w.huerde.bild,
+                        onClick = { offen = Offen.HUERDE },
+                    )
+                    Trenner()
+                    Zeile(
+                        "Nachfragen, ob du wach bist",
+                        text = wachText(w.wachNach),
+                        icon = Icons.Outlined.Visibility,
+                        onClick = { offen = Offen.WACH },
+                    )
+                    Trenner()
                     Zeile("Schlummern", text = schlummerText(w), icon = Icons.Outlined.Snooze, onClick = { offen = Offen.SCHLUMMERN })
                 }
 
@@ -208,7 +243,15 @@ fun BearbeitenSeite(
                 Karte {
                     Eingabe("Name", w.name, einzeilig = true) { w = w.copy(name = it.take(60)) }
                     Trenner()
-                    Eingabe("Aufgabe nach dem Aufstehen", w.aufgabe, einzeilig = false) { w = w.copy(aufgabe = it.take(300)) }
+                    val gruppe = daten.gruppe(w.gruppeId)
+                    Zeile(
+                        "Kategorie",
+                        text = gruppe?.name ?: "Keine",
+                        icon = gruppe?.symbol?.bild ?: Icons.Outlined.FolderOpen,
+                        onClick = { offen = Offen.GRUPPE },
+                    )
+                    Trenner()
+                    Eingabe("Notiz für nach dem Aufstehen", w.aufgabe, einzeilig = false) { w = w.copy(aufgabe = it.take(300)) }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -257,6 +300,19 @@ fun BearbeitenSeite(
             neu = { offen = if (it == SchluesselArt.CODE) Offen.NEU_CODE else Offen.NEU_NFC },
         )
         Offen.TON -> TonWahl(w, { offen = Offen.NICHTS }) { ton, name -> w = w.copy(ton = ton, tonName = name) }
+        Offen.HUERDE -> HuerdeWahl(w, { offen = Offen.NICHTS }) { w = it }
+        Offen.WACH -> WachWahl(w.wachNach, { offen = Offen.NICHTS }) {
+            w = w.copy(wachNach = it)
+            offen = Offen.NICHTS
+        }
+        Offen.GRUPPE -> GruppenWahl(daten, w.gruppeId, { offen = Offen.NICHTS }) {
+            w = w.copy(gruppeId = it)
+            offen = Offen.NICHTS
+        }
+        Offen.SCHICHT -> SchichtWahl(daten.schichtplan, w.schichtId, { offen = Offen.NICHTS }) {
+            w = w.copy(schichtId = it, tage = emptySet(), ueberspringenBis = 0)
+            offen = Offen.NICHTS
+        }
         Offen.SCHLUMMERN -> SchlummerWahl(w, { offen = Offen.NICHTS }) { w = it }
         Offen.VERWERFEN -> AlertDialog(
             onDismissRequest = { offen = Offen.NICHTS },
@@ -268,11 +324,15 @@ fun BearbeitenSeite(
     }
 }
 
-private fun neuerWecker(daten: Daten): Wecker {
+private fun neuerWecker(daten: Daten, schicht: String?): Wecker {
     // Ton, Lautstärke, Code und Schlummern vom zuletzt angelegten Wecker übernehmen.
     val vorlage = daten.wecker.maxByOrNull { it.id } ?: Wecker(0)
+    val art = daten.schichtplan.art(schicht)
+    // Vorschlag: anderthalb Stunden vor Schichtbeginn, über Mitternacht hinweg dann am Vorabend.
+    val zeit = art?.von?.let { Math.floorMod(it - 90, 24 * 60) } ?: (7 * 60)
     return vorlage.copy(
-        id = 0, stunde = 7, minute = 0, tage = emptySet(), aktiv = true, name = "", aufgabe = "", ueberspringenBis = 0,
+        id = 0, stunde = zeit / 60, minute = zeit % 60, tage = emptySet(), aktiv = true, name = art?.name.orEmpty().take(60),
+        aufgabe = "", ueberspringenBis = 0, gruppeId = null, schichtId = art?.id,
     )
 }
 
@@ -387,7 +447,7 @@ private fun SchluesselWahl(
 }
 
 @Composable
-private fun Auswahl(titel: String, text: String?, an: Boolean, waehlen: () -> Unit) = Zeile(
+fun Auswahl(titel: String, text: String?, an: Boolean, waehlen: () -> Unit) = Zeile(
     titel,
     Modifier.selectable(an, role = Role.RadioButton, onClick = waehlen),
     text,
