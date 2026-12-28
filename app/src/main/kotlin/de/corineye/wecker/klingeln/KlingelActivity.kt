@@ -67,6 +67,7 @@ class KlingelActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        Leise.loslassen()
         sichtbar.value = false
     }
 

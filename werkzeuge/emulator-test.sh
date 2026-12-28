@@ -77,6 +77,17 @@ akkutest() { # Name
   adb shell pm grant $PAKET android.permission.POST_NOTIFICATIONS 2>/dev/null
 }
 
+echo "== Update über die alte Fassung =="
+# Die App wird danach nicht geöffnet: Android muss den Wecker trotzdem wieder kennen.
+stellen 7200 Updatetest
+adb shell input keyevent KEYCODE_HOME
+adb install -r ergebnis/wecker-test.apk
+sleep 8
+adb shell dumpsys alarm | grep -q "$PAKET.KLINGELN" && echo "OK: nach dem Update angemeldet" || { echo "FEHLER: nach dem Update nicht angemeldet"; fehler=1; }
+adb shell cat /data/user_de/0/$PAKET/files/wecker.json | grep -q Updatetest && echo "OK: Wecker nach dem Update noch da" || { echo "FEHLER: Wecker nach dem Update weg"; fehler=1; }
+adb shell pm clear $PAKET
+adb shell pm grant $PAKET android.permission.POST_NOTIFICATIONS 2>/dev/null
+
 echo "== Akkusparen =="
 akkutest "Energiesparmodus" 1
 # „Akku: Eingeschränkt“ in den App-Einstellungen, das kommt Samsungs schlafenden Apps am nächsten.

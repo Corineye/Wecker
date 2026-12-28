@@ -20,8 +20,10 @@ import de.corineye.wecker.system.Meldungen
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 
 /**
@@ -92,25 +94,27 @@ class KlingelDienst : LifecycleService() {
 
     private suspend fun klingeln(k: Klingelnd, w: Wecker) {
         val start = SystemClock.elapsedRealtime()
-        klang.start(w.ton, if (w.ansteigend) ANFANG else 1f)
-        if (w.vibration || w.ton == Toene.STILL) vibration.start()
-        var gedaempft = 0L
+        val pegel = Pegel(w.ansteigend)
+        val vibriert = w.vibration || w.ton == Toene.STILL
+        klang.start(w.ton, if (w.ansteigend) Pegel.ANFANG else 1f)
+        if (vibriert) vibration.start()
+        var stumm = false
         while (true) {
-            delay(TAKT_MS)
+            val gehalten = Leise.gehalten.value
             val dauer = SystemClock.elapsedRealtime() - start
             if (dauer > HOECHSTDAUER_MS) {
                 Ablauf.aufgeben(this, k.weckerId)
                 return
             }
-            val anstieg = if (w.ansteigend) (dauer / ANSTIEG_MS).coerceIn(ANFANG, 1f) else 1f
-            val scannt = scannerOffen && gedaempft < DAEMPFEN_MS
-            if (scannt) gedaempft += TAKT_MS
-            val faktor = when {
-                telefoniert() -> 0.08f
-                scannt -> 0.3f
-                else -> 1f
+            val wert = pegel.jetzt(dauer, gehalten, scannerOffen, telefoniert())
+            klang.laut(wert)
+            laut = wert
+            if (vibriert && stumm != (wert == 0f)) {
+                stumm = wert == 0f
+                if (stumm) vibration.stop() else vibration.start()
             }
-            klang.laut(anstieg * faktor)
+            // Beim Halten und Loslassen nicht erst den nächsten Takt abwarten.
+            withTimeoutOrNull(TAKT_MS) { Leise.gehalten.first { it != gehalten } }
         }
     }
 
@@ -159,12 +163,7 @@ class KlingelDienst : LifecycleService() {
 
     companion object {
         const val HOECHSTDAUER_MS = 60 * 60_000L
-        private const val ANFANG = 0.08f
-        private const val ANSTIEG_MS = 40_000f
         private const val TAKT_MS = 200L
-
-        /** So lange klingelt es beim Scannen leiser, danach wieder normal. */
-        private const val DAEMPFEN_MS = 90_000L
 
         @Volatile
         var laeuft = false
@@ -172,6 +171,11 @@ class KlingelDienst : LifecycleService() {
 
         @Volatile
         var scannerOffen = false
+
+        /** Zuletzt eingestellte Lautstärke des Wecktons, von 0 bis 1. */
+        @Volatile
+        var laut = 0f
+            private set
 
         fun starten(context: Context) {
             val dienst = context.startForegroundService(Intent(context, KlingelDienst::class.java))

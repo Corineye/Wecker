@@ -5,33 +5,44 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.AlarmOff
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -45,6 +56,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -64,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -90,6 +103,7 @@ import de.corineye.wecker.schluessel.NfcErgebnis
 import de.corineye.wecker.schluessel.NfcLesen
 import de.corineye.wecker.schluessel.Pruefwert
 import de.corineye.wecker.system.Meldungen
+import de.corineye.wecker.ui.GlasGrund
 import de.corineye.wecker.ui.KameraScan
 import de.corineye.wecker.ui.KartenForm
 import de.corineye.wecker.ui.LocalGlasGrund
@@ -159,53 +173,134 @@ fun KlingelAnzeige(
     val zurueck = { if (klingelnd == null) schliessen() else schritt = Schritt.KLINGELT }
     BackHandler { if (schritt != Schritt.KLINGELT) zurueck() }
 
+    // Der Knopf bleibt vom Klingelbildschirm bis zum Scannen derselbe, so kann der Finger liegen bleiben.
+    // Beim Rechnen und Abtippen braucht die Tastatur den Platz.
+    val haltbar = klingelnd != null && !Ablauf.frei(wecker) && when (schritt) {
+        Schritt.KLINGELT -> true
+        Schritt.SCHLUESSEL -> code != null
+        Schritt.HUERDE -> wecker.huerde != Huerde.RECHNEN && wecker.huerde != Huerde.ABTIPPEN
+        else -> false
+    }
+    val grund = rememberGlasGrund()
+    val dichte = LocalDensity.current
+    var knopfHoehe by remember { mutableStateOf(0.dp) }
+    val unten = if (haltbar) knopfHoehe else 0.dp
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        when {
-            schritt == Schritt.KLINGELT -> Klingelt(
-                wecker,
-                code,
-                schlummern = if (klingelnd != null && Ablauf.darfSchlummern(daten, klingelnd)) {
-                    { schlummern(wecker.id) }
-                } else {
-                    null
-                },
-                ausschalten = {
-                    when (code?.art) {
-                        null -> nachCode()
-                        // NFC liest Android nur bei entsperrtem Handy.
-                        SchluesselArt.NFC -> entsperren { schritt = Schritt.SCHLUESSEL }
-                        SchluesselArt.CODE -> schritt = Schritt.SCHLUESSEL
+        if (schritt == Schritt.KLINGELT) Box(Modifier.fillMaxSize().glasGrund(grund).morgenrot())
+        Box(Modifier.fillMaxSize().padding(bottom = unten).consumeWindowInsets(PaddingValues(bottom = unten))) {
+            when {
+                schritt == Schritt.KLINGELT -> Klingelt(
+                    wecker,
+                    code,
+                    grund,
+                    schlummern = if (klingelnd != null && Ablauf.darfSchlummern(daten, klingelnd)) {
+                        { schlummern(wecker.id) }
+                    } else {
+                        null
+                    },
+                    ausschalten = {
+                        when (code?.art) {
+                            null -> nachCode()
+                            // NFC liest Android nur bei entsperrtem Handy.
+                            SchluesselArt.NFC -> entsperren { schritt = Schritt.SCHLUESSEL }
+                            SchluesselArt.CODE -> schritt = Schritt.SCHLUESSEL
+                        }
+                    },
+                )
+                schritt == Schritt.NOTAUSGANG -> Notausgang(geschafft = { ausschalten(wecker.id) }, zurueck = zurueck)
+                schritt == Schritt.HUERDE -> HuerdeLoesen(
+                    wecker.huerde,
+                    wecker.stufe,
+                    geschafft = { ausschalten(wecker.id) },
+                    zurueck = zurueck,
+                    notausgang = { schritt = Schritt.NOTAUSGANG },
+                )
+                code == null -> SchlummernBeenden({ ausschalten(wecker.id) }, zurueck)
+                else -> SchluesselZeigen(
+                    code,
+                    entsperren = { entsperren {} },
+                    passt = nachCode,
+                    zurueck = zurueck,
+                    notausgang = { schritt = Schritt.NOTAUSGANG },
+                )
+            }
+        }
+        if (haltbar) {
+            key(wecker.id, klingelnd?.seit) {
+                Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+                    Halten(
+                        grund.takeIf { schritt == Schritt.KLINGELT },
+                        Modifier.onSizeChanged { knopfHoehe = with(dichte) { it.height.toDp() } },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Stumm, solange der Finger darauf liegt, auch wenn er dabei verrutscht. */
+@Composable
+private fun Halten(grund: GlasGrund?, modifier: Modifier) {
+    val s = MaterialTheme.colorScheme
+    val haptik = LocalHapticFeedback.current
+    var haelt by remember { mutableStateOf(false) }
+    LaunchedEffect(haelt) {
+        if (haelt) {
+            delay(Leise.HOECHSTENS_MS)
+            haelt = false
+        }
+    }
+    DisposableEffect(Unit) { onDispose { Leise.loslassen() } }
+    Box(
+        modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(start = 24.dp, end = 24.dp, bottom = 16.dp)
+            .widthIn(max = 432.dp)
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val finger = awaitFirstDown(requireUnconsumed = false)
+                    try {
+                        haptik.performHapticFeedback(HapticFeedbackType.LongPress)
+                        Leise.halten()
+                        haelt = true
+                        do {
+                            val punkte = awaitPointerEvent().changes
+                            punkte.forEach { it.consume() }
+                        } while (punkte.any { it.id == finger.id && it.pressed })
+                    } finally {
+                        Leise.loslassen()
+                        haelt = false
                     }
-                },
-            )
-            schritt == Schritt.NOTAUSGANG -> Notausgang(geschafft = { ausschalten(wecker.id) }, zurueck = zurueck)
-            schritt == Schritt.HUERDE -> HuerdeLoesen(
-                wecker.huerde,
-                wecker.stufe,
-                geschafft = { ausschalten(wecker.id) },
-                zurueck = zurueck,
-                notausgang = { schritt = Schritt.NOTAUSGANG },
-            )
-            code == null -> SchlummernBeenden({ ausschalten(wecker.id) }, zurueck)
-            else -> SchluesselZeigen(
-                code,
-                entsperren = { entsperren {} },
-                passt = nachCode,
-                zurueck = zurueck,
-                notausgang = { schritt = Schritt.NOTAUSGANG },
+                }
+            },
+    ) {
+        val farbe = if (haelt) s.onSecondaryContainer else s.onSurface
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                .glas(30.dp, if (haelt) s.secondaryContainer else Color.Unspecified, grund)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            Arrangement.Center,
+            Alignment.CenterVertically,
+        ) {
+            Icon(if (haelt) Icons.AutoMirrored.Outlined.VolumeOff else Icons.Outlined.TouchApp, null, tint = farbe)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                if (haelt) "Loslassen macht wieder laut" else "Halten macht leise",
+                style = MaterialTheme.typography.titleMedium,
+                color = farbe,
             )
         }
     }
 }
 
 @Composable
-private fun Klingelt(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, ausschalten: () -> Unit) {
+private fun Klingelt(w: Wecker, code: Schluessel?, grund: GlasGrund, schlummern: (() -> Unit)?, ausschalten: () -> Unit) {
     val jetzt = Instant.ofEpochMilli(jetztMinute()).atZone(ZoneId.systemDefault())
     val zeit = uhrzeit(jetzt.hour, jetzt.minute)
-    val grund = rememberGlasGrund()
     CompositionLocalProvider(LocalGlasGrund provides grund) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            Box(Modifier.matchParentSize().glasGrund(grund).morgenrot())
             val quer = maxWidth > maxHeight && maxHeight < 600.dp
             if (quer) {
                 Row(

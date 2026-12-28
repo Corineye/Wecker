@@ -34,17 +34,41 @@ object Speicher {
     }
 
     private fun laden(datei: AtomicFile, ordner: File): Daten {
-        val text = try {
-            datei.readFully().decodeToString()
-        } catch (_: java.io.IOException) {
-            return Daten()
+        val sicher = AtomicFile(File(ordner, "wecker-sicher.json"))
+        val text = text(datei)
+        val daten = text?.let(::lesen)
+        if (daten != null) {
+            // Der letzte lesbare Stand bleibt als Kopie liegen, falls einmal ein Update oder ein Absturz dazwischenkommt.
+            if (text != text(sicher)) schreiben(sicher, text)
+            return daten
         }
-        return try {
-            json.decodeFromString<Daten>(text)
-        } catch (e: IllegalArgumentException) {
-            Log.e("Wecker", "Gespeicherte Daten sind nicht lesbar", e)
-            File(ordner, "wecker-defekt.json").writeText(text)
-            Daten()
+        if (text != null) File(ordner, "wecker-defekt.json").writeText(text)
+        return text(sicher)?.let(::lesen)?.also { Log.w("Wecker", "Wecker aus der Kopie wiederhergestellt") } ?: Daten()
+    }
+
+    private fun text(datei: AtomicFile): String? = try {
+        datei.readFully().decodeToString()
+    } catch (_: java.io.IOException) {
+        null
+    }
+
+    /** Liest auch die Dateien aller früheren Fassungen. Neue Felder brauchen deshalb immer einen Vorgabewert. */
+    internal fun lesen(text: String): Daten? = try {
+        json.decodeFromString<Daten>(text)
+    } catch (e: IllegalArgumentException) {
+        Log.e("Wecker", "Gespeicherte Daten sind nicht lesbar", e)
+        null
+    }
+
+    private fun schreiben(ziel: AtomicFile, text: String) {
+        var strom: java.io.FileOutputStream? = null
+        try {
+            strom = ziel.startWrite()
+            strom.write(text.encodeToByteArray())
+            ziel.finishWrite(strom)
+        } catch (e: java.io.IOException) {
+            Log.e("Wecker", "Speichern fehlgeschlagen", e)
+            strom?.let(ziel::failWrite)
         }
     }
 
@@ -56,14 +80,7 @@ object Speicher {
         if (neu == vorher) return neu
         zustand.value = neu
         val ziel = datei ?: return neu
-        val strom = ziel.startWrite()
-        try {
-            strom.write(json.encodeToString(Daten.serializer(), neu).encodeToByteArray())
-            ziel.finishWrite(strom)
-        } catch (e: java.io.IOException) {
-            Log.e("Wecker", "Speichern fehlgeschlagen", e)
-            ziel.failWrite(strom)
-        }
+        schreiben(ziel, json.encodeToString(Daten.serializer(), neu))
         return neu
     }
 }

@@ -39,6 +39,7 @@ import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.concurrent.thread
 
 /** Lässt den Wecker auf einem echten Android klingeln, über den echten AlarmManager. */
 @RunWith(AndroidJUnit4::class)
@@ -196,6 +197,45 @@ class GeraetTest {
         }
         warten("Dienst endet") { !KlingelDienst.laeuft }
         assertTrue(Speicher.jetzt.klingelt.isEmpty())
+    }
+
+    /** Hält den Finger auf dem Knopf, bis [dabei] fertig ist und die Zeit abgelaufen ist. */
+    private fun halten(dabei: () -> Unit) {
+        val knopf = geraet.wait(Until.findObject(By.text("Halten macht leise")), 10_000)
+        assertNotNull("Knopf zum Leisehalten fehlt", knopf)
+        val p = knopf.visibleCenter
+        val finger = thread { geraet.executeShellCommand("input swipe ${p.x} ${p.y} ${p.x} ${p.y} 6000") }
+        dabei()
+        finger.join()
+    }
+
+    @Test
+    fun haltenMachtStummAberNichtAus() {
+        val s = Pruefwert.anlegen("Zahnpasta im Bad", Gelesen(SchluesselArt.CODE, "4006381333931", "Strichcode"))
+        Speicher.aendern {
+            it.copy(schluessel = listOf(s), wecker = listOf(Wecker(10, schluesselId = s.id, ansteigend = false)))
+        }
+        Ablauf.faellig(context, 10, ausSchlummer = false)
+        klingelbildschirm()
+        warten("klingelt laut") { wecktonLaeuft() && KlingelDienst.laut == 1f }
+        halten {
+            warten("stumm") { KlingelDienst.laut == 0f }
+            foto("test-halten")
+            Thread.sleep(1000)
+            assertEquals("Bleibt beim Halten stumm", 0f, KlingelDienst.laut, 0f)
+        }
+        warten("nach dem Loslassen wieder laut", 3) { KlingelDienst.laut == 1f }
+        assertEquals(10, Speicher.jetzt.klingelt.single().weckerId)
+
+        tippen(By.text("Zahnpasta im Bad"))
+        sehen("scannen")
+        halten {
+            warten("beim Scannen stumm") { KlingelDienst.laut == 0f }
+            foto("test-halten-scannen")
+        }
+        warten("beim Scannen wieder laut", 3) { KlingelDienst.laut == 1f }
+        Ablauf.ausschalten(context, 10)
+        warten("Dienst endet") { !KlingelDienst.laeuft }
     }
 
     /** Bei benutztem Handy zeigt Android nur eine Mitteilung. Das hier entspricht dem Antippen. */

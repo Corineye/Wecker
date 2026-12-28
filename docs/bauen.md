@@ -13,7 +13,7 @@ Android installiert Updates nur, wenn sie mit demselben Schlüssel signiert sind
 `app-release-unsigned.apk`, die danach außerhalb signiert wird:
 
 ```
-apksigner sign --ks wecker.jks --out Wecker-1.1.0.apk app-release-unsigned.apk
+apksigner sign --ks wecker.jks --out Wecker-1.2.0.apk app-release-unsigned.apk
 ```
 
 Geht der Schlüssel verloren, muss die App einmal deinstalliert werden, und alle Wecker sind weg.

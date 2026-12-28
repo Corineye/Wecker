@@ -5,6 +5,7 @@ Strichcode (z. B. die ISBN eines Buchs), QR-Code oder NFC-Tag scannst.
 
 - Echter Wecker über Androids `AlarmManager.setAlarmClock`: pünktlich im Tiefschlaf, ohne Internet, auch nach einem
   Neustart und vor dem ersten Entsperren.
+- Gedrückt halten macht ihn stumm, etwa auf dem Weg zum Code. Beim Loslassen klingelt er sofort weiter.
 - Zum Ausschalten auf Wunsch zusätzlich eine Aufgabe: rechnen, Reihenfolge merken, Satz abtippen, schütteln, ein paar
   Schritte gehen, eine Kugel balancieren oder Licht anmachen.
 - Fragt auf Wunsch ein paar Minuten später nach, ob du wirklich wach bist. Ohne Antwort klingelt es wieder.
