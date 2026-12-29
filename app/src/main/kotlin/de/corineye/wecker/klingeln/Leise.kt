@@ -8,9 +8,6 @@ import kotlinx.coroutines.flow.StateFlow
  * Ausschalten geht weiterhin nur mit Code, Tag oder Aufgabe.
  */
 object Leise {
-    /** Wer mit dem Finger auf dem Handy wieder einschläft, wird danach doch geweckt. */
-    const val HOECHSTENS_MS = 3 * 60_000L
-
     private val _gehalten = MutableStateFlow(false)
     val gehalten: StateFlow<Boolean> = _gehalten
 
@@ -27,7 +24,6 @@ object Leise {
 class Pegel(private val ansteigend: Boolean) {
     private var gedaempftBis = DAEMPFEN_MS
     private var gedaempft = 0L
-    private var gehaltenSeit: Long? = null
     private var zuletzt = 0L
 
     /** [dauer] ist die Zeit seit Beginn des Klingelns. */
@@ -35,12 +31,9 @@ class Pegel(private val ansteigend: Boolean) {
         val vergangen = dauer - zuletzt
         zuletzt = dauer
         if (gehalten) {
-            val seit = gehaltenSeit ?: dauer.also { gehaltenSeit = it }
             // Wer losgelassen hat, soll es auch beim Scannen wieder richtig hören.
             gedaempftBis = 0
-            if (dauer - seit < Leise.HOECHSTENS_MS) return 0f
-        } else {
-            gehaltenSeit = null
+            return 0f
         }
         val anstieg = if (ansteigend) (dauer / ANSTIEG_MS).coerceIn(ANFANG, 1f) else 1f
         val leiser = scannt && gedaempft < gedaempftBis

@@ -246,8 +246,10 @@ class GeraetTest {
     fun schiebenSchaltetImmerAus() {
         // Mit Wischgesten und breitem Rand, wie auf vielen Handys: Dort beginnt am linken Rand die Zurück-Geste.
         val vorher = geraet.executeShellCommand("settings get secure back_gesture_inset_scale_left").trim()
-        geraet.executeShellCommand("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
-        geraet.executeShellCommand("settings put secure back_gesture_inset_scale_left 1.5")
+        if (Build.VERSION.SDK_INT >= 31) {
+            geraet.executeShellCommand("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
+            geraet.executeShellCommand("settings put secure back_gesture_inset_scale_left 1.5")
+        }
         Thread.sleep(4000)
         val fehler = mutableListOf<String>()
         for (schritte in listOf(4, 10, 25, 60, 150)) for (vomRand in listOf(false, true)) repeat(2) { mal ->

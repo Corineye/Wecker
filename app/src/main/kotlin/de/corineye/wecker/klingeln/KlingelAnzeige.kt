@@ -243,12 +243,6 @@ private fun Halten(grund: GlasGrund?, gedrueckt: () -> Unit, modifier: Modifier)
     val haptik = LocalHapticFeedback.current
     var haelt by remember { mutableStateOf(false) }
     val beimDruecken by rememberUpdatedState(gedrueckt)
-    LaunchedEffect(haelt) {
-        if (haelt) {
-            delay(Leise.HOECHSTENS_MS)
-            haelt = false
-        }
-    }
     DisposableEffect(Unit) { onDispose { Leise.loslassen() } }
     Box(
         modifier

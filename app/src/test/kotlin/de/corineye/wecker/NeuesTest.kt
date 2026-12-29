@@ -9,7 +9,6 @@ import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
 import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Speicher
-import de.corineye.wecker.klingeln.Leise
 import de.corineye.wecker.klingeln.Pegel
 import de.corineye.wecker.klingeln.SchrittZaehler
 import de.corineye.wecker.klingeln.SchuettelZaehler
@@ -171,12 +170,10 @@ class NeuesTest {
         assertEquals(0f, laut(400, true), 0f)
         assertEquals(0f, laut(600, true, scannt = true), 0f)
         assertEquals("Nach dem Loslassen auch beim Scannen laut", 1f, laut(800, false, scannt = true), 0f)
-        // Mit dem Finger auf dem Handy eingeschlafen
+        // Es gibt keine Zeitgrenze: stumm, solange der Finger liegt.
         assertEquals(0f, laut(1000, true), 0f)
-        assertEquals(0f, laut(999 + Leise.HOECHSTENS_MS, true), 0f)
-        assertEquals(1f, laut(1000 + Leise.HOECHSTENS_MS, true), 0f)
-        assertEquals(1f, laut(1200 + Leise.HOECHSTENS_MS, false), 0f)
-        assertEquals("Neu gedrückt gilt wieder", 0f, laut(1400 + Leise.HOECHSTENS_MS, true), 0f)
+        assertEquals(0f, laut(20 * 60_000L, true), 0f)
+        assertEquals(1f, laut(20 * 60_000L + 200, false), 0f)
     }
 
     @Test

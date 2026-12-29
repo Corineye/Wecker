@@ -20,7 +20,8 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put system time_12_24 24
 adb shell dumpsys deviceidle whitelist +de.corineye.wecker.debug
 adb logcat -c
-adb shell am instrument -w -r de.corineye.wecker.debug.test/androidx.test.runner.AndroidJUnitRunner | tee ergebnis/tests.txt
+# Hängt der Emulator, soll das den Lauf nicht bis zur Höchstdauer aufhalten.
+timeout 1200 adb shell am instrument -w -r de.corineye.wecker.debug.test/androidx.test.runner.AndroidJUnitRunner | tee ergebnis/tests.txt
 grep -q '^OK (' ergebnis/tests.txt || fehler=1
 adb logcat -d > ergebnis/logcat-tests.txt
 adb pull /data/local/tmp/bilder ergebnis/bilder || true
