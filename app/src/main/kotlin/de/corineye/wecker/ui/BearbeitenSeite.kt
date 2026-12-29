@@ -91,6 +91,7 @@ import de.corineye.wecker.daten.Huerde
 import de.corineye.wecker.daten.SchluesselArt
 import de.corineye.wecker.daten.Termin
 import de.corineye.wecker.daten.Wecker
+import de.corineye.wecker.klingeln.Ablauf
 import de.corineye.wecker.klingeln.Klang
 import de.corineye.wecker.klingeln.Toene
 import de.corineye.wecker.klingeln.beschreibung
@@ -235,8 +236,10 @@ fun BearbeitenSeite(
                         icon = Icons.Outlined.Visibility,
                         onClick = { offen = Offen.WACH },
                     )
-                    Trenner()
-                    Zeile("Schlummern", text = schlummerText(w), icon = Icons.Outlined.Snooze, onClick = { offen = Offen.SCHLUMMERN })
+                    if (Ablauf.frei(w)) {
+                        Trenner()
+                        Zeile("Schlummern", text = schlummerText(w), icon = Icons.Outlined.Snooze, onClick = { offen = Offen.SCHLUMMERN })
+                    }
                 }
 
                 Spacer(Modifier.height(14.dp))

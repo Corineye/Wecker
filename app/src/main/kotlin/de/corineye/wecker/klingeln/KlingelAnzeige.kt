@@ -1,7 +1,8 @@
 package de.corineye.wecker.klingeln
 
+import android.app.KeyguardManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
@@ -62,7 +64,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -122,7 +123,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private enum class Schritt { KLINGELT, SCHLUESSEL, HUERDE, SCHLUMMER_ENDE, NOTAUSGANG }
 
@@ -174,13 +174,8 @@ fun KlingelAnzeige(
     BackHandler { if (schritt != Schritt.KLINGELT) zurueck() }
 
     // Der Knopf bleibt vom Klingelbildschirm bis zum Scannen derselbe, so kann der Finger liegen bleiben.
-    // Beim Rechnen und Abtippen braucht die Tastatur den Platz.
-    val haltbar = klingelnd != null && !Ablauf.frei(wecker) && when (schritt) {
-        Schritt.KLINGELT -> true
-        Schritt.SCHLUESSEL -> code != null
-        Schritt.HUERDE -> wecker.huerde != Huerde.RECHNEN && wecker.huerde != Huerde.ABTIPPEN
-        else -> false
-    }
+    val haltbar = klingelnd != null && !Ablauf.frei(wecker) && schritt != Schritt.NOTAUSGANG
+    val loesen = { schritt = if (code != null) Schritt.SCHLUESSEL else Schritt.HUERDE }
     val grund = rememberGlasGrund()
     val dichte = LocalDensity.current
     var knopfHoehe by remember { mutableStateOf(0.dp) }
@@ -203,8 +198,8 @@ fun KlingelAnzeige(
                         when (code?.art) {
                             null -> nachCode()
                             // NFC liest Android nur bei entsperrtem Handy.
-                            SchluesselArt.NFC -> entsperren { schritt = Schritt.SCHLUESSEL }
-                            SchluesselArt.CODE -> schritt = Schritt.SCHLUESSEL
+                            SchluesselArt.NFC -> entsperren(loesen)
+                            SchluesselArt.CODE -> loesen()
                         }
                     },
                 )
@@ -231,6 +226,8 @@ fun KlingelAnzeige(
                 Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
                     Halten(
                         grund.takeIf { schritt == Schritt.KLINGELT },
+                        // Wer hält, landet gleich beim Scannen oder bei der Aufgabe und muss nirgends sonst tippen.
+                        gedrueckt = { if (schritt == Schritt.KLINGELT) loesen() },
                         Modifier.onSizeChanged { knopfHoehe = with(dichte) { it.height.toDp() } },
                     )
                 }
@@ -241,10 +238,11 @@ fun KlingelAnzeige(
 
 /** Stumm, solange der Finger darauf liegt, auch wenn er dabei verrutscht. */
 @Composable
-private fun Halten(grund: GlasGrund?, modifier: Modifier) {
+private fun Halten(grund: GlasGrund?, gedrueckt: () -> Unit, modifier: Modifier) {
     val s = MaterialTheme.colorScheme
     val haptik = LocalHapticFeedback.current
     var haelt by remember { mutableStateOf(false) }
+    val beimDruecken by rememberUpdatedState(gedrueckt)
     LaunchedEffect(haelt) {
         if (haelt) {
             delay(Leise.HOECHSTENS_MS)
@@ -265,6 +263,7 @@ private fun Halten(grund: GlasGrund?, modifier: Modifier) {
                         haptik.performHapticFeedback(HapticFeedbackType.LongPress)
                         Leise.halten()
                         haelt = true
+                        beimDruecken()
                         do {
                             val punkte = awaitPointerEvent().changes
                             punkte.forEach { it.consume() }
@@ -459,34 +458,60 @@ private fun Knoepfe(w: Wecker, code: Schluessel?, schlummern: (() -> Unit)?, aus
     }
 }
 
-/** Schieberegler zum Ausschalten, damit ein verschlafener Griff aufs Handy nicht reicht. */
+/**
+ * Schieberegler zum Ausschalten, damit ein verschlafener Griff aufs Handy nicht reicht.
+ * Die Bewegung wird sofort übernommen, und ausgelöst wird ohne auf eine Animation zu warten: Eine abgebrochene
+ * Animation darf den Wecker nicht weiterklingeln lassen.
+ */
 @Composable
 private fun Wischen(text: String, geschafft: () -> Unit, bild: ImageVector = Icons.Outlined.AlarmOff) {
     val farben = MaterialTheme.colorScheme
     val griff = 60.dp
     val rand = 6.dp
-    val bereich = rememberCoroutineScope()
     val haptik = LocalHapticFeedback.current
-    val x = remember { Animatable(0f) }
+    var x by remember { mutableFloatStateOf(0f) }
     var weite by remember { mutableFloatStateOf(1f) }
+    var ausgeloest by remember { mutableStateOf(false) }
+    var zieht by remember { mutableStateOf(false) }
     val abzug = with(LocalDensity.current) { (griff + rand * 2).toPx() }
     val fertig by rememberUpdatedState(geschafft)
+    val ausloesen = {
+        if (!ausgeloest) {
+            ausgeloest = true
+            x = weite
+            haptik.performHapticFeedback(HapticFeedbackType.Confirm)
+            fertig()
+        }
+    }
+    // Steht der Regler danach immer noch da, etwa weil gleich der nächste Wecker klingelt, geht es von vorn los.
+    LaunchedEffect(ausgeloest) {
+        if (ausgeloest) {
+            delay(1000)
+            x = 0f
+            ausgeloest = false
+        }
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .height(griff + rand * 2)
+            // Der Griff liegt nah am Bildschirmrand. Sonst hält Android das Schieben für die Zurück-Geste.
+            .systemGestureExclusion()
             .glas(36.dp)
             .onSizeChanged { weite = (it.width - abzug).coerceAtLeast(1f) }
             .draggable(
-                rememberDraggableState { d -> bereich.launch { x.snapTo((x.value + d).coerceIn(0f, weite)) } },
+                rememberDraggableState { d ->
+                    if (!ausgeloest) x = (x + d).coerceIn(0f, weite)
+                    if (x >= weite * 0.95f) ausloesen()
+                },
                 Orientation.Horizontal,
+                onDragStarted = { zieht = true },
                 onDragStopped = { tempo ->
-                    if (x.value > weite * 0.7f || (tempo > 2000 && x.value > weite * 0.35f)) {
-                        haptik.performHapticFeedback(HapticFeedbackType.Confirm)
-                        x.animateTo(weite)
-                        fertig()
-                    } else {
-                        x.animateTo(0f)
+                    zieht = false
+                    if (x > weite * 0.6f || (tempo > 1500 && x > weite * 0.3f)) {
+                        ausloesen()
+                    } else if (!ausgeloest) {
+                        animate(x, 0f) { wert, _ -> if (!ausgeloest && !zieht) x = wert }
                     }
                 },
             )
@@ -504,13 +529,13 @@ private fun Wischen(text: String, geschafft: () -> Unit, bild: ImageVector = Ico
             text,
             Modifier.fillMaxWidth().padding(start = griff, end = 16.dp),
             style = MaterialTheme.typography.titleLarge,
-            color = farben.onSurface.copy(alpha = (1f - x.value / weite * 1.6f).coerceIn(0f, 1f)),
+            color = farben.onSurface.copy(alpha = (1f - x / weite * 1.6f).coerceIn(0f, 1f)),
             textAlign = TextAlign.Center,
         )
         Box(
             Modifier
                 .padding(rand)
-                .offset { IntOffset(x.value.roundToInt(), 0) }
+                .offset { IntOffset(x.roundToInt(), 0) }
                 .size(griff)
                 .background(farben.primary, CircleShape),
             contentAlignment = Alignment.Center,
@@ -526,7 +551,21 @@ private fun SchluesselZeigen(
     zurueck: () -> Unit,
     notausgang: () -> Unit,
 ) {
-    if (code.art == SchluesselArt.NFC) LaunchedEffect(Unit) { entsperren() }
+    // NFC liest Android nur bei entsperrtem Handy. Das Entsperrfenster nimmt den Finger vom Knopf und macht
+    // damit wieder laut, deshalb kommt es erst nach dem Loslassen.
+    var gesperrt by remember { mutableStateOf(false) }
+    if (code.art == SchluesselArt.NFC) {
+        val sperre = LocalContext.current.getSystemService(KeyguardManager::class.java)
+        LaunchedEffect(Unit) {
+            while (true) {
+                gesperrt = sperre.isKeyguardLocked
+                delay(300)
+            }
+        }
+        LaunchedEffect(Unit) {
+            Leise.gehalten.collect { haelt -> if (!haelt) entsperren() }
+        }
+    }
     var falsch by remember { mutableIntStateOf(0) }
     var hinweis by remember { mutableStateOf<String?>(null) }
     val haptik = LocalHapticFeedback.current
@@ -548,7 +587,11 @@ private fun SchluesselZeigen(
 
     Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            hinweis ?: if (code.art == SchluesselArt.NFC) "Handy an „${code.name}“ halten" else "„${code.name}“ scannen",
+            hinweis ?: when {
+                code.art == SchluesselArt.CODE -> "„${code.name}“ scannen"
+                gesperrt -> "Zum Lesen von „${code.name}“ loslassen und entsperren"
+                else -> "Handy an „${code.name}“ halten"
+            },
             Modifier.padding(horizontal = 24.dp, vertical = 20.dp).fillMaxWidth(),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,

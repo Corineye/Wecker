@@ -216,25 +216,80 @@ class GeraetTest {
             it.copy(schluessel = listOf(s), wecker = listOf(Wecker(10, schluesselId = s.id, ansteigend = false)))
         }
         Ablauf.faellig(context, 10, ausSchlummer = false)
+        assertFalse("Mit Code kein Schlummern", Ablauf.darfSchlummern(Speicher.jetzt, Speicher.jetzt.klingelt.first()))
         klingelbildschirm()
         warten("klingelt laut") { wecktonLaeuft() && KlingelDienst.laut == 1f }
+        sehen("Halten macht leise")
+        foto("test-vor-halten")
+        // Ein einziger Druck: Der Scanner geht auf, und der Finger liegt dabei weiter auf dem Knopf.
         halten {
             warten("stumm") { KlingelDienst.laut == 0f }
-            foto("test-halten")
+            sehen("scannen", 4)
+            foto("test-halten-scannen")
             Thread.sleep(1000)
-            assertEquals("Bleibt beim Halten stumm", 0f, KlingelDienst.laut, 0f)
+            assertEquals("Bleibt beim Wechsel zum Scanner stumm", 0f, KlingelDienst.laut, 0f)
         }
         warten("nach dem Loslassen wieder laut", 3) { KlingelDienst.laut == 1f }
         assertEquals(10, Speicher.jetzt.klingelt.single().weckerId)
-
-        tippen(By.text("Zahnpasta im Bad"))
-        sehen("scannen")
-        halten {
-            warten("beim Scannen stumm") { KlingelDienst.laut == 0f }
-            foto("test-halten-scannen")
-        }
+        halten { warten("beim Scannen wieder stumm") { KlingelDienst.laut == 0f } }
         warten("beim Scannen wieder laut", 3) { KlingelDienst.laut == 1f }
         Ablauf.ausschalten(context, 10)
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+    }
+
+    /** Schnell, langsam, vom Rand aus, nur fast bis zum Ende: Ein normaler Wecker muss beim Schieben immer ausgehen. */
+    @Test
+    fun schiebenSchaltetImmerAus() {
+        val fehler = mutableListOf<String>()
+        for (schritte in listOf(4, 10, 25, 60, 150)) for (vomRand in listOf(false, true)) repeat(2) { mal ->
+            Speicher.aendern { it.copy(wecker = listOf(Wecker(12, tage = (1..7).toSet()))) }
+            Ablauf.faellig(context, 12, ausSchlummer = false)
+            klingelbildschirm()
+            val griff = geraet.wait(Until.findObject(By.desc("Ausschalten")), 10_000)
+            assertNotNull("Regler fehlt", griff)
+            Thread.sleep(700)
+            val b = griff.visibleBounds
+            val von = if (vomRand) b.left + 4 else b.left + 90
+            geraet.swipe(von, b.centerY(), b.left + b.width() * 88 / 100, b.centerY(), schritte)
+            val ende = System.currentTimeMillis() + 4000
+            while (Speicher.jetzt.klingelt.isNotEmpty() && System.currentTimeMillis() < ende) Thread.sleep(50)
+            if (Speicher.jetzt.klingelt.isNotEmpty()) fehler += "Schritte $schritte, vom Rand $vomRand, Versuch $mal"
+            Ablauf.ausschalten(context, 12)
+            warten("Dienst endet") { !KlingelDienst.laeuft }
+            geraet.pressHome()
+            Thread.sleep(700)
+        }
+        assertEquals(emptyList<String>(), fehler)
+    }
+
+    @Test
+    fun zweiNormaleWeckerNacheinanderWegschieben() {
+        Speicher.aendern { it.copy(wecker = listOf(Wecker(13, name = "Erster"), Wecker(14, name = "Zweiter"))) }
+        Ablauf.faellig(context, 13, ausSchlummer = false)
+        Ablauf.faellig(context, 14, ausSchlummer = false)
+        klingelbildschirm()
+        sehen("Erster")
+        wischen("Ausschalten")
+        sehen("Zweiter")
+        Thread.sleep(1500)
+        wischen("Ausschalten")
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+    }
+
+    @Test
+    fun haltenOeffnetDieAufgabe() {
+        Speicher.aendern { it.copy(wecker = listOf(Wecker(11, huerde = Huerde.RECHNEN, stufe = 1, ansteigend = false))) }
+        Ablauf.faellig(context, 11, ausSchlummer = false)
+        klingelbildschirm()
+        warten("klingelt laut") { wecktonLaeuft() && KlingelDienst.laut == 1f }
+        halten {
+            sehen("Rechne dich wach", 4)
+            Thread.sleep(1500)
+            foto("test-halten-rechnen")
+            assertEquals("Bleibt auch mit Tastatur stumm", 0f, KlingelDienst.laut, 0f)
+        }
+        warten("nach dem Loslassen wieder laut", 3) { KlingelDienst.laut == 1f }
+        rechnen(3)
         warten("Dienst endet") { !KlingelDienst.laeuft }
     }
 

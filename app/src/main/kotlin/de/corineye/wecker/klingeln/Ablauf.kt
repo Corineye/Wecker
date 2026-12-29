@@ -42,9 +42,10 @@ object Ablauf {
         KlingelDienst.starten(context)
     }
 
+    /** Mit Code, Tag oder Aufgabe gibt es kein Schlummern. Leise wird es dann nur beim Gedrückthalten. */
     fun darfSchlummern(d: Daten, k: Klingelnd): Boolean {
         val w = d.wecker(k.weckerId) ?: return false
-        return !k.nachfrage && w.schlummerMinuten > 0 && (w.schlummerAnzahl == 0 || k.geschlummert < w.schlummerAnzahl)
+        return frei(w) && !k.nachfrage && w.schlummerMinuten > 0 && (w.schlummerAnzahl == 0 || k.geschlummert < w.schlummerAnzahl)
     }
 
     fun schlummern(context: Context, id: Int) {
