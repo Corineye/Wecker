@@ -1,10 +1,12 @@
 package de.corineye.wecker
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -27,12 +29,14 @@ import de.corineye.wecker.klingeln.KlingelActivity
 import de.corineye.wecker.klingeln.KlingelDienst
 import de.corineye.wecker.schluessel.Gelesen
 import de.corineye.wecker.schluessel.Pruefwert
+import de.corineye.wecker.system.Meldungen
 import de.corineye.wecker.system.Planer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -240,14 +244,20 @@ class GeraetTest {
     /** Schnell, langsam, vom Rand aus, nur fast bis zum Ende: Ein normaler Wecker muss beim Schieben immer ausgehen. */
     @Test
     fun schiebenSchaltetImmerAus() {
+        // Mit Wischgesten und breitem Rand, wie auf vielen Handys: Dort beginnt am linken Rand die Zurück-Geste.
+        val vorher = geraet.executeShellCommand("settings get secure back_gesture_inset_scale_left").trim()
+        geraet.executeShellCommand("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
+        geraet.executeShellCommand("settings put secure back_gesture_inset_scale_left 1.5")
+        Thread.sleep(4000)
         val fehler = mutableListOf<String>()
         for (schritte in listOf(4, 10, 25, 60, 150)) for (vomRand in listOf(false, true)) repeat(2) { mal ->
             Speicher.aendern { it.copy(wecker = listOf(Wecker(12, tage = (1..7).toSet()))) }
             Ablauf.faellig(context, 12, ausSchlummer = false)
             klingelbildschirm()
+            warten("Klingelbildschirm ist da") { KlingelActivity.sichtbar.value }
+            Thread.sleep(1000)
             val griff = geraet.wait(Until.findObject(By.desc("Ausschalten")), 10_000)
             assertNotNull("Regler fehlt", griff)
-            Thread.sleep(700)
             val b = griff.visibleBounds
             val von = if (vomRand) b.left + 4 else b.left + 90
             geraet.swipe(von, b.centerY(), b.left + b.width() * 88 / 100, b.centerY(), schritte)
@@ -259,6 +269,11 @@ class GeraetTest {
             geraet.pressHome()
             Thread.sleep(700)
         }
+        if (vorher == "null") {
+            geraet.executeShellCommand("settings delete secure back_gesture_inset_scale_left")
+        } else {
+            geraet.executeShellCommand("settings put secure back_gesture_inset_scale_left $vorher")
+        }
         assertEquals(emptyList<String>(), fehler)
     }
 
@@ -268,12 +283,42 @@ class GeraetTest {
         Ablauf.faellig(context, 13, ausSchlummer = false)
         Ablauf.faellig(context, 14, ausSchlummer = false)
         klingelbildschirm()
+        warten("Klingelbildschirm ist da") { KlingelActivity.sichtbar.value }
+        Thread.sleep(1000)
         sehen("Erster")
         wischen("Ausschalten")
         sehen("Zweiter")
         Thread.sleep(1500)
         wischen("Ausschalten")
         warten("Dienst endet") { !KlingelDienst.laeuft }
+    }
+
+    /** Bei benutztem Handy kommt der Wecker als Mitteilung oben. Wer sie zur Seite wischt, will ihn ausschalten. */
+    @Test
+    fun mitteilungWegwischen() {
+        assumeTrue("Vorher lässt Android sie nicht wegwischen", Build.VERSION.SDK_INT >= 34)
+        val s = Pruefwert.anlegen("Buch", Gelesen(SchluesselArt.CODE, "4006381333931", "Strichcode"))
+        Speicher.aendern { it.copy(schluessel = listOf(s), wecker = listOf(Wecker(15, name = "Mittagsschlaf"), Wecker(16, name = "Mit Code", schluesselId = s.id))) }
+        fun wegwischen(name: String) {
+            val m = geraet.wait(Until.findObject(By.text(name)), 10_000)
+            assertNotNull("Mitteilung fehlt: $name", m)
+            Thread.sleep(800)
+            val y = m.visibleCenter.y
+            geraet.swipe(geraet.displayWidth / 4, y, geraet.displayWidth - 10, y, 12)
+        }
+        Ablauf.faellig(context, 15, ausSchlummer = false)
+        warten("klingelt") { wecktonLaeuft() }
+        foto("test-mitteilung")
+        wegwischen("Mittagsschlaf")
+        warten("Dienst endet") { !KlingelDienst.laeuft }
+
+        Ablauf.faellig(context, 16, ausSchlummer = false)
+        warten("klingelt") { wecktonLaeuft() }
+        wegwischen("Mit Code")
+        Thread.sleep(3000)
+        assertTrue("Mit Code klingelt es weiter", wecktonLaeuft())
+        val manager = context.getSystemService(NotificationManager::class.java)
+        warten("Mitteilung ist wieder da") { manager.activeNotifications.any { it.id == Meldungen.KLINGELN_ID } }
     }
 
     @Test

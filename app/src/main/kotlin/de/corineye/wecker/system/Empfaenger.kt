@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import de.corineye.wecker.daten.Speicher
 import de.corineye.wecker.klingeln.Ablauf
+import de.corineye.wecker.klingeln.KlingelDienst
 
 /** Wird von Androids AlarmManager zur Weckzeit gerufen. */
 class WeckerEmpfaenger : BroadcastReceiver() {
@@ -14,6 +15,14 @@ class WeckerEmpfaenger : BroadcastReceiver() {
             KLINGELN -> Ablauf.faellig(context, id, intent.getBooleanExtra(SCHLUMMER, false))
             SCHLUMMERN -> Ablauf.schlummern(context, id)
             AUSSCHALTEN -> if (Speicher.jetzt.wecker(id)?.let(Ablauf::frei) == true) Ablauf.ausschalten(context, id)
+            WEGGEWISCHT -> if (Speicher.jetzt.klingelt.firstOrNull()?.weckerId == id) {
+                if (Speicher.jetzt.wecker(id)?.let(Ablauf::frei) == true) {
+                    Ablauf.ausschalten(context, id)
+                } else {
+                    // Mit Code kommt die Mitteilung gleich zurück.
+                    KlingelDienst.starten(context)
+                }
+            }
             WACH_FRAGEN -> Ablauf.nachfragen(context, id)
             WACH -> Ablauf.wach(context, id)
         }
@@ -23,6 +32,7 @@ class WeckerEmpfaenger : BroadcastReceiver() {
         const val KLINGELN = "de.corineye.wecker.KLINGELN"
         const val SCHLUMMERN = "de.corineye.wecker.SCHLUMMERN"
         const val AUSSCHALTEN = "de.corineye.wecker.AUSSCHALTEN"
+        const val WEGGEWISCHT = "de.corineye.wecker.WEGGEWISCHT"
         const val WACH_FRAGEN = "de.corineye.wecker.WACH_FRAGEN"
         const val WACH = "de.corineye.wecker.WACH"
         const val ID = "id"

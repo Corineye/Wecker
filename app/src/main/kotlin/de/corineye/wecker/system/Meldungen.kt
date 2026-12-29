@@ -88,6 +88,8 @@ object Meldungen {
             .setContentIntent(oeffnen)
         if (!leise) b.setFullScreenIntent(oeffnen, true)
         if (w != null) {
+            // Ab Android 14 lässt sich auch diese Mitteilung wegwischen. Ohne das hier klingelte es dann unsichtbar weiter.
+            b.setDeleteIntent(aktion(context, WeckerEmpfaenger.WEGGEWISCHT, w.id))
             if (Ablauf.darfSchlummern(d, k)) {
                 b.addAction(0, "Schlummern", aktion(context, WeckerEmpfaenger.SCHLUMMERN, w.id))
             }
