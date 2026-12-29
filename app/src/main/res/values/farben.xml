@@ -1,0 +1,9 @@
+<resources>
+    <color name="fenster">#F0F0F2</color>
+    <color name="icon_grund">#17181A</color>
+    <color name="widget_grund">#F7F7F8</color>
+    <color name="widget_text">#17181A</color>
+    <color name="widget_leise">#55575B</color>
+    <color name="widget_taste">#FFC91F</color>
+    <color name="widget_taste_text">#231A00</color>
+</resources>
